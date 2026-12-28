@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PayAgent</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" />
+  <link rel="stylesheet" href="styles.css" />
+  <script>
+    try {
+      const t = localStorage.getItem("payagent-theme");
+      if (t) document.documentElement.dataset.theme = t;
+    } catch {}
+  </script>
+</head>
+<body class="auth">
+  <section class="auth-side">
+    <a class="auth-brand" href="/">PayAgent</a>
+    <div>
+      <h1>Type a sentence. Send an invoice.</h1>
+      <p class="auth-example">"Invoice sam@acme.com $400 for October design work, due in 15 days"</p>
+    </div>
+    <p class="auth-note">This is a PayPal sandbox demo. No real money moves, and clients don't get real emails.</p>
+  </section>
+  <main class="auth-main">
+    <form id="form">
+      <h2 id="title"></h2>
+      <label id="name-row">Name
+        <input name="name" autocomplete="name" maxlength="80" required />
+      </label>
+      <label>Email
+        <input name="email" type="email" autocomplete="email" required />
+      </label>
+      <label>Password
+        <input name="password" type="password" minlength="8" maxlength="200" required />
+      </label>
+      <p class="auth-error" id="error" role="alert"></p>
+      <button class="primary" id="submit"></button>
+      <p class="auth-switch"><span id="ask"></span> <a id="other"></a></p>
+    </form>
+  </main>
+  <script src="login.js"></script>
+</body>
+</html>

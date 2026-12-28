@@ -8,7 +8,8 @@ for you.
 
 **https://payagent-m37p.onrender.com**
 
-Open the link and start chatting. No setup needed. It runs on the PayPal sandbox,
+Press **Try the demo** to get a dashboard with sample invoices, no sign up needed. Create an
+account if you want to keep it. It runs on the PayPal sandbox,
 so no real money moves.
 
 > Hosted on Render's free tier. If it has been idle, the first load can take up
@@ -26,6 +27,8 @@ invoicing just by typing a sentence, instead of clicking through forms.
 PayPal is at the core of the project, and Gemini is the layer that lets you talk
 to it:
 
+- **Your own account.** Sign up and you only see the invoices you created. Guests can
+  try it first and turn the demo into an account later.
 - **Create invoices by chatting.** Say "Invoice sam@acme.com $400 for October
   design work, due in 15 days" and it prepares a real PayPal draft invoice.
 - **Send with one click.** Drafting is automatic. Sending an invoice or a
@@ -51,6 +54,7 @@ sending reminders and marking something paid wait until you press Confirm.
 - `src/agent.js` runs the Gemini function-calling loop and the confirmation gate.
 - `src/paypal.js` holds the PayPal REST calls (auth, create, send, remind, record payment, list, get).
 - `src/tools.js` defines the tools Gemini can use and which ones need confirmation.
+- `src/auth.js` handles sign up, log in and sessions. `src/db.js` stores who owns which invoice.
 - `src/server.js` is the Express API and serves the web UI.
 - `public/` is the chat and dashboard front-end (plain HTML, CSS, JS).
 
@@ -60,6 +64,7 @@ sending reminders and marking something paid wait until you press Confirm.
 - Node.js 18 or newer
 - A free PayPal Developer account: https://developer.paypal.com/
 - A free Google Gemini API key: https://aistudio.google.com/apikey
+- A Postgres database for accounts, such as a free one from https://neon.tech
 
 ### 1. PayPal sandbox credentials
 1. Sign in to the [PayPal Developer Dashboard](https://developer.paypal.com/dashboard/).
@@ -72,7 +77,7 @@ sending reminders and marking something paid wait until you press Confirm.
 ```bash
 cp .env.example .env
 # then edit .env and add your PAYPAL_CLIENT_ID, PAYPAL_CLIENT_SECRET,
-# and GEMINI_API_KEY
+# GEMINI_API_KEY and DATABASE_URL
 ```
 
 ### 3. Install and start
@@ -105,6 +110,7 @@ account at https://www.sandbox.paypal.com/.
 |---|---|---|
 | `PAYPAL_CLIENT_ID` | yes | Sandbox REST app client id |
 | `PAYPAL_CLIENT_SECRET` | yes | Sandbox REST app secret |
+| `DATABASE_URL` | yes | Postgres connection string |
 | `PAYPAL_ENV` | no | `sandbox` (default) or `live` |
 | `GEMINI_API_KEY` | yes | Google Gemini API key |
 | `GEMINI_MODEL` | no | Defaults to `gemini-flash-lite-latest` |
@@ -114,6 +120,9 @@ account at https://www.sandbox.paypal.com/.
 ## Notes
 
 - Everything runs on the PayPal sandbox, so no real money moves.
+- All accounts share one PayPal sandbox business account. The server checks who owns
+  an invoice before showing or changing it.
+- There is no email verification or password reset yet.
 - Conversation history is kept in memory per session and resets on restart.
 - PayPal supports many invoice currencies (USD, EUR, GBP, AUD, CAD, SGD). It does
   not support INR, and the app will tell you so if you ask for it.

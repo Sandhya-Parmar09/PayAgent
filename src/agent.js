@@ -23,16 +23,17 @@ How you work:
 
 const SUPPORTED_CURRENCIES = ["USD", "EUR", "GBP", "AUD", "CAD", "SGD"];
 
-// sessions: Map<sessionId, Content[]>  (Gemini conversation history)
+// Chat history, keyed by user and browser session.
 const sessions = new Map();
 
-function getHistory(sessionId) {
-  if (!sessions.has(sessionId)) sessions.set(sessionId, []);
-  return sessions.get(sessionId);
+function getHistory(userId, sessionId) {
+  const key = `${userId}:${sessionId}`;
+  if (!sessions.has(key)) sessions.set(key, []);
+  return sessions.get(key);
 }
 
 // Run one user turn. Returns { reply, pendingActions, invoicesChanged }.
-export async function runTurn(sessionId, userMessage, { defaultCurrency } = {}) {
+export async function runTurn(userId, sessionId, userMessage, { defaultCurrency } = {}) {
   const currency = SUPPORTED_CURRENCIES.includes(defaultCurrency) ? defaultCurrency : "USD";
 
   const config = {
@@ -42,7 +43,7 @@ export async function runTurn(sessionId, userMessage, { defaultCurrency } = {}) 
     tools: [{ functionDeclarations }],
   };
 
-  const contents = getHistory(sessionId);
+  const contents = getHistory(userId, sessionId);
   contents.push({ role: "user", parts: [{ text: userMessage }] });
 
   const replyParts = [];
@@ -89,7 +90,7 @@ export async function runTurn(sessionId, userMessage, { defaultCurrency } = {}) 
       } else {
         try {
           if (call.name === "create_invoice" && !input.currency) input.currency = currency;
-          const result = await executeTool(call.name, input);
+          const result = await executeTool(userId, call.name, input);
           if (call.name === "create_invoice") invoicesChanged = true;
           responseParts.push({
             functionResponse: { name: call.name, response: { result } },
@@ -113,9 +114,10 @@ export async function runTurn(sessionId, userMessage, { defaultCurrency } = {}) 
 }
 
 // Runs a confirmed action and adds the result to the chat history.
-export async function confirmAction(sessionId, action) {
-  const result = await executeTool(action.tool, action.input);
-  const contents = getHistory(sessionId);
+export async function confirmAction(userId, sessionId, action) {
+  if (!GATED.has(action.tool)) throw new Error("Unknown action");
+  const result = await executeTool(userId, action.tool, action.input);
+  const contents = getHistory(userId, sessionId);
   contents.push({
     role: "user",
     parts: [
@@ -127,6 +129,6 @@ export async function confirmAction(sessionId, action) {
   return result;
 }
 
-export function resetSession(sessionId) {
-  sessions.delete(sessionId);
+export function resetSession(userId, sessionId) {
+  sessions.delete(`${userId}:${sessionId}`);
 }

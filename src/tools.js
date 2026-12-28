@@ -3,16 +3,17 @@
 
 import { Type } from "@google/genai";
 import {
-  createDraftInvoice,
+  createDraft,
   sendInvoice,
   sendReminder,
   recordPayment,
   listInvoices,
   getInvoice,
-  getInsights,
+  computeInsights,
   remindAllOverdue,
   summarize,
 } from "./paypal.js";
+import { addInvoice, assertOwner, invoiceIds } from "./db.js";
 
 export const functionDeclarations = [
   {
@@ -121,25 +122,31 @@ export const functionDeclarations = [
 
 export const GATED = new Set(["send_invoice", "send_reminder", "mark_paid", "remind_overdue"]);
 
-export async function executeTool(name, input) {
+export async function executeTool(userId, name, input) {
   input = input || {};
+  if (["send_invoice", "send_reminder", "get_invoice", "mark_paid"].includes(name)) {
+    await assertOwner(userId, input.invoiceId);
+  }
   switch (name) {
-    case "create_invoice":
-      return await createDraftInvoice(input);
+    case "create_invoice": {
+      const id = await createDraft(input);
+      await addInvoice(userId, id);
+      return summarize(await getInvoice(id));
+    }
     case "send_invoice":
       return await sendInvoice(input);
     case "send_reminder":
       return await sendReminder(input);
     case "list_invoices":
-      return await listInvoices();
+      return await listInvoices(await invoiceIds(userId));
     case "get_invoice":
       return summarize(await getInvoice(input.invoiceId));
     case "mark_paid":
       return await recordPayment(input);
     case "get_insights":
-      return await getInsights();
+      return computeInsights(await listInvoices(await invoiceIds(userId)));
     case "remind_overdue":
-      return await remindAllOverdue();
+      return await remindAllOverdue(await invoiceIds(userId));
     default:
       throw new Error(`Unknown tool: ${name}`);
   }

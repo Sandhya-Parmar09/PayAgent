@@ -168,6 +168,26 @@ dialog::backdrop { background: rgb(20 10 22 / .45); }
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
+.save { color: var(--plum); font-weight: 600; font-size: 14px; }
+.user { font-weight: 600; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.auth { display: grid; grid-template-columns: 1fr 1fr; }
+.auth-side { background: var(--band); color: #fff; padding: 36px 48px; display: flex; flex-direction: column; justify-content: space-between; gap: 40px; }
+.auth-side .auth-brand { color: #fff; text-decoration: none; font-size: 21px; font-weight: 700; letter-spacing: -.02em; }
+.auth-side h1 { font-size: clamp(32px, 4vw, 52px); line-height: 1.1; letter-spacing: -.03em; max-width: 11em; text-wrap: balance; }
+.auth-example { margin-top: 20px; font-size: 18px; max-width: 28em; opacity: .85; }
+.auth-note { font-size: 14px; max-width: 36em; opacity: .75; }
+.auth-main { display: grid; place-items: center; padding: 36px 24px; }
+.auth form { width: min(360px, 100%); display: grid; gap: 16px; }
+.auth form h2 { font-size: 26px; letter-spacing: -.02em; margin-bottom: 4px; }
+.auth label { display: grid; gap: 5px; font-weight: 500; }
+.auth input { border: 1px solid var(--line); background: var(--paper); border-radius: 8px; padding: 10px 12px; font-weight: 400; }
+.auth .primary { padding: 11px; }
+.auth-error { color: var(--late); }
+.auth-error:empty { display: none; }
+.auth-switch { color: var(--soft); }
+.auth a { color: var(--plum); font-weight: 600; }
+
 @media (max-width: 980px) {
   .topbar { padding: 12px 16px; flex-wrap: wrap; }
   .views { display: flex; order: 5; width: 100%; background: var(--paper); border-radius: 10px; padding: 4px; }
@@ -176,7 +196,15 @@ dialog::backdrop { background: rgb(20 10 22 / .45); }
   .layout { grid-template-columns: minmax(0, 1fr); padding: 0 16px 16px; }
   body[data-view="invoices"] .assistant, body[data-view="chat"] .ledger { display: none; }
 }
+@media (max-width: 760px) {
+  .auth { grid-template-columns: 1fr; grid-template-rows: auto 1fr; height: auto; min-height: 100%; }
+  .auth-side { padding: 24px; gap: 22px; }
+  .auth-main { place-items: start center; }
+}
 @media (max-width: 620px) {
+  .topbar .user { display: none; }
+  .save { order: 4; width: 100%; }
+  .topbar .ghost { padding: 6px 10px; font-size: 14px; }
   .totals { grid-template-columns: 1fr 1fr; }
   .total { padding: 16px 18px; }
   .total:first-child { grid-column: 1 / -1; }

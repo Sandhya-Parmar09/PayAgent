@@ -57,6 +57,10 @@ async function api(path, body) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
+  if (res.status === 401) {
+    location.href = "/login";
+    return new Promise(() => {});
+  }
   const data = await res.json();
   if (data.error) throw new Error(data.error);
   return data;
@@ -414,6 +418,17 @@ api("/api/health")
     $("env").textContent = "Offline";
     $("env").classList.add("offline");
   });
+
+api("/api/me").then((me) => {
+  $("user").textContent = me.name;
+  $("user").title = me.guest ? "" : me.email;
+  $("save").hidden = !me.guest;
+  if (me.guest) $("logout").textContent = "Leave demo";
+}).catch(() => {});
+$("logout").onclick = async () => {
+  await fetch("/api/logout", { method: "POST" });
+  location.href = "/";
+};
 
 loadInvoices();
 setInterval(() => document.visibilityState === "visible" && loadInvoices(), 15000);

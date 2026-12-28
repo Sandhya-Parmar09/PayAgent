@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PayAgent</title>
+  <meta name="description" content="Write what you'd tell your client. PayAgent drafts the PayPal invoice, and sends it when you say so." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" />
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="home.css" />
+  <script>
+    try {
+      const t = localStorage.getItem("payagent-theme");
+      if (t) document.documentElement.dataset.theme = t;
+    } catch {}
+  </script>
+</head>
+<body class="home">
+  <div class="hero">
+    <header class="wrap nav">
+      <a class="brand" href="/">PayAgent</a>
+      <a class="nav-link" href="#control">What it does</a>
+      <a class="nav-link" href="#paypal">Built on PayPal</a>
+      <a href="/login">Log in</a>
+    </header>
+    <div class="wrap intro">
+      <h1><span>Type a sentence.</span> <span>Send an invoice.</span></h1>
+      <div class="intro-side">
+        <p>Tell PayAgent who owes you and what for. It drafts the PayPal invoice, keeps track of who has paid, and chases the ones who haven't.</p>
+        <div class="row">
+          <button class="light" data-demo>Try the demo</button>
+          <a class="outline" href="/signup">Create an account</a>
+        </div>
+        <p class="small" data-status>No sign up for the demo. It uses PayPal's sandbox, so no real money moves.</p>
+      </div>
+    </div>
+  </div>
+
+  <section class="wrap stage" aria-label="Example">
+    <div class="ask">
+      <h2>Pick something to say</h2>
+      <div class="examples" id="examples"></div>
+      <div class="typed" id="typed" aria-live="polite"></div>
+    </div>
+    <div class="desk">
+      <article class="paper" id="paper">
+        <div class="paper-top"><strong>Invoice</strong><span id="p-state">Draft</span></div>
+        <dl>
+          <div><dt>Bill to</dt><dd id="p-who"></dd></div>
+          <div><dt>For</dt><dd id="p-what"></dd></div>
+          <div><dt>Due</dt><dd id="p-due"></dd></div>
+        </dl>
+        <p class="paper-total" id="p-total"></p>
+        <span class="stamp" id="stamp" aria-hidden="true"></span>
+      </article>
+      <div class="gate" id="gate">
+        <p id="gate-text"></p>
+        <button class="primary" id="gate-yes">Confirm</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap split" id="control">
+    <div>
+      <h2>It does the typing. You make the decisions.</h2>
+      <p>An assistant that touches your clients and your money needs a clear line it can't cross. Anything on the right stops and waits until you press Confirm.</p>
+    </div>
+    <div class="columns">
+      <div>
+        <h3>Happens right away</h3>
+        <ul>
+          <li>Drafting an invoice</li>
+          <li>Looking up who has paid</li>
+          <li>Adding up what you're owed, currency by currency</li>
+          <li>Spotting who is late</li>
+        </ul>
+      </div>
+      <div class="waits">
+        <h3>Waits for Confirm</h3>
+        <ul>
+          <li>Sending an invoice</li>
+          <li>Reminding a client</li>
+          <li>Reminding everyone who is late</li>
+          <li>Marking an invoice paid</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap shot">
+    <h2>See what's late before you have to ask</h2>
+    <p>Every unpaid invoice sits on a line by its due date. Click one to send it, chase it, or mark it paid.</p>
+    <img src="dashboard.png" width="1360" height="860" loading="lazy" alt="PayAgent dashboard with sample invoices: totals per currency, a due date timeline, and an invoice list next to the chat" />
+  </section>
+
+  <section class="under" id="paypal">
+    <div class="wrap">
+      <h2>What happens when you press Enter</h2>
+      <ol class="flow">
+        <li><h3>Your sentence</h3><p>PayAgent passes it to Gemini with a short list of actions it is allowed to choose from.</p></li>
+        <li><h3>Gemini picks one</h3><p>It fills in the client, amount, currency and due date. If something is missing, it asks you.</p></li>
+        <li><h3>PayAgent checks</h3><p>Is this invoice yours? Does it need your Confirm? The server decides that, not the AI.</p></li>
+        <li><h3>PayPal does it</h3><p>The Invoicing API creates, sends, reminds or records the payment, and reports back the real status.</p></li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="wrap end">
+    <h2>Bill someone made up. It's a sandbox.</h2>
+    <p>The demo opens with three sample invoices already in it.</p>
+    <button class="primary" data-demo>Try the demo</button>
+    <p class="small" data-status></p>
+  </section>
+
+  <footer class="wrap foot">
+    <span>Made by Sandhya Parmar</span>
+    <a href="https://github.com/Sandhya-Parmar09/PayAgent">Source code</a>
+  </footer>
+  <script src="home.js"></script>
+</body>
+</html>

@@ -79,8 +79,8 @@ function formatAmount(value) {
   return Number(value).toFixed(2);
 }
 
-// Creates a draft only. sendInvoice is what notifies the client.
-export async function createDraftInvoice({
+// Creates a draft and returns its id. sendInvoice is what notifies the client.
+export async function createDraft({
   recipientEmail,
   recipientName,
   itemDescription,
@@ -122,9 +122,7 @@ export async function createDraftInvoice({
     method: "POST",
     body: payload,
   });
-  const id = created.id || idFromHref(created.href);
-  const invoice = await getInvoice(id);
-  return summarize(invoice);
+  return created.id || idFromHref(created.href);
 }
 
 export async function sendInvoice({ invoiceId }) {
@@ -170,15 +168,16 @@ export async function recordPayment({ invoiceId }) {
   return summarize(await getInvoice(invoiceId));
 }
 
-export async function listInvoices() {
+// The PayPal account is shared by every user, so callers pass the ids they own.
+export async function listInvoices(ids) {
   const invoices = [];
   let page = 1;
   let pages = 1;
-  while (page <= pages && page <= 10) {
+  while (invoices.length < ids.size && page <= pages && page <= 50) {
     const data = await ppFetch(
       `/v2/invoicing/invoices?page=${page}&page_size=100&total_required=true`,
     );
-    invoices.push(...(data.items || []));
+    invoices.push(...(data.items || []).filter((inv) => ids.has(inv.id)));
     pages = data.total_pages || 1;
     page++;
   }
@@ -263,12 +262,8 @@ export function computeInsights(list) {
   return { total: list.length, totalsByCurrency: totals, overdueCount, draftCount, oldestOverdue };
 }
 
-export async function getInsights() {
-  return computeInsights(await listInvoices());
-}
-
-export async function remindAllOverdue() {
-  const list = await listInvoices();
+export async function remindAllOverdue(ids) {
+  const list = await listInvoices(ids);
   const overdue = list.filter(isOverdue);
   let reminded = 0;
   const failed = [];
