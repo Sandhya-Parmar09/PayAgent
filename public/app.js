@@ -1,328 +1,419 @@
-const sessionId =
-  localStorage.getItem("payagent-session") ||
-  (() => {
-    const id = "s-" + Math.random().toString(36).slice(2) + Date.now().toString(36);
-    localStorage.setItem("payagent-session", id);
-    return id;
-  })();
+const $ = (id) => document.getElementById(id);
 
-const messagesEl = document.getElementById("messages");
-const pendingEl = document.getElementById("pending");
-const invoicesEl = document.getElementById("invoices");
-const form = document.getElementById("composer");
-const input = document.getElementById("input");
-const sendBtn = document.getElementById("send-btn");
-const currencyEl = document.getElementById("currency");
+const store = {
+  get(key) { try { return localStorage.getItem(key); } catch { return null; } },
+  set(key, value) { try { localStorage.setItem(key, value); } catch {} },
+};
 
-currencyEl.value = localStorage.getItem("payagent-currency") || "USD";
-currencyEl.addEventListener("change", () =>
-  localStorage.setItem("payagent-currency", currencyEl.value),
-);
+const sessionId = store.get("payagent-session") || crypto.randomUUID?.() || "s-" + Date.now() + Math.random();
+store.set("payagent-session", sessionId);
 
-function initials(nameOrEmail) {
-  if (!nameOrEmail) return "??";
-  const s = String(nameOrEmail);
-  if (s.includes("@")) return s.slice(0, 2).toUpperCase();
-  const parts = s.trim().split(/\s+/);
-  return ((parts[0]?.[0] || "") + (parts[1]?.[0] || parts[0]?.[1] || "")).toUpperCase();
+let invoices = [];
+let filter = "All";
+let query = "";
+let selected = null;
+
+const UNPAID = ["SENT", "UNPAID"];
+const PAID = ["PAID", "MARKED_AS_PAID"];
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const who = (inv) => inv.recipientName || inv.recipientEmail || "No recipient";
+const dateFmt = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
+const toDate = (iso) => new Date(iso + "T00:00:00");
+const shortDate = (iso) => dateFmt.format(toDate(iso));
+
+function today() {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return d;
 }
+
+const daysFromNow = (iso) => Math.round((toDate(iso) - today()) / 86400000);
 
 function money(value, currency) {
-  const n = Number(value || 0);
-  try {
-    return new Intl.NumberFormat("en-US", { style: "currency", currency: currency || "USD" }).format(n);
-  } catch {
-    return `${currency || ""} ${n.toFixed(2)}`;
+  return new Intl.NumberFormat("en-US", { style: "currency", currency: currency || "USD" }).format(Number(value || 0));
+}
+
+function stage(inv) {
+  if (inv.status === "DRAFT") return "Draft";
+  if (PAID.includes(inv.status)) return "Paid";
+  if (UNPAID.includes(inv.status)) return inv.dueDate && daysFromNow(inv.dueDate) < 0 ? "Overdue" : "Sent";
+  return inv.status.toLowerCase().replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+}
+
+function dueText(inv) {
+  if (!inv.dueDate) return "No due date";
+  const st = stage(inv);
+  if (st !== "Sent" && st !== "Overdue") return "Due " + shortDate(inv.dueDate);
+  const d = daysFromNow(inv.dueDate);
+  if (d === 0) return "Due today";
+  const n = Math.abs(d);
+  return d < 0 ? `${n} day${n > 1 ? "s" : ""} late` : `Due in ${n} day${n > 1 ? "s" : ""}`;
+}
+
+async function api(path, body) {
+  const res = await fetch(path, body && {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json();
+  if (data.error) throw new Error(data.error);
+  return data;
+}
+
+let toastTimer;
+function toast(text) {
+  $("toast").textContent = text;
+  $("toast").classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $("toast").classList.remove("show"), 4000);
+}
+
+function ask(title, text, yes) {
+  $("confirm-title").textContent = title;
+  $("confirm-text").textContent = text;
+  $("confirm-yes").textContent = yes;
+  const dlg = $("confirm");
+  dlg.returnValue = "no";
+  dlg.showModal();
+  return new Promise((done) => dlg.addEventListener("close", () => done(dlg.returnValue === "yes"), { once: true }));
+}
+
+function sumByCurrency(list) {
+  const sums = {};
+  for (const inv of list) {
+    const cur = inv.currency || "USD";
+    sums[cur] = (sums[cur] || 0) + Number(inv.amount || 0);
   }
+  return Object.entries(sums).sort((a, b) => b[1] - a[1]);
 }
 
-function isOverdue(inv) {
-  const unpaid = ["SENT", "UNPAID"].includes(inv.status);
-  return unpaid && inv.dueDate && new Date(inv.dueDate) < new Date(new Date().toDateString());
+function renderTotals() {
+  const groups = [
+    ["Waiting to be paid", invoices.filter((i) => UNPAID.includes(i.status))],
+    ["Overdue", invoices.filter((i) => stage(i) === "Overdue")],
+    ["Paid", invoices.filter((i) => stage(i) === "Paid")],
+  ];
+  $("totals").innerHTML = groups.map(([label, list]) => {
+    const sums = sumByCurrency(list);
+    const lines = sums.length ? sums.map(([cur, n]) => `<p>${esc(money(n, cur))}</p>`).join("") : "<p>None</p>";
+    return `<div class="total"><h2>${label}</h2>${lines}</div>`;
+  }).join("");
 }
 
-function addMessage(role, html, isHTML = false) {
-  const wrap = document.createElement("div");
-  wrap.className = `msg ${role}`;
-
-  const avatar = document.createElement("div");
-  avatar.className = `avatar ${role === "agent" ? "agent-avatar" : "user-avatar"}`;
-  avatar.textContent = role === "agent" ? "PA" : "YOU";
-
-  const bubble = document.createElement("div");
-  bubble.className = "bubble";
-  if (isHTML) bubble.innerHTML = html;
-  else bubble.textContent = html;
-
-  wrap.append(avatar, bubble);
-  messagesEl.appendChild(wrap);
-  messagesEl.scrollTop = messagesEl.scrollHeight;
-  return bubble;
-}
-
-function showTyping() {
-  const bubble = addMessage("agent", '<div class="typing"><span></span><span></span><span></span></div>', true);
-  return bubble;
-}
-
-function renderPending(actions) {
-  pendingEl.innerHTML = "";
-  if (!actions || !actions.length) {
-    pendingEl.classList.add("hidden");
+function renderTimeline() {
+  const open = invoices.filter((i) => UNPAID.includes(i.status) && i.dueDate);
+  const late = open.filter((i) => stage(i) === "Overdue");
+  $("remind-all").hidden = !late.length;
+  $("remind-all").textContent = `Remind ${late.length} overdue`;
+  if (!open.length) {
+    $("timeline").innerHTML = '<p class="empty">Invoices you send will show up here by due date.</p>';
     return;
   }
-  const action = actions[0];
-  pendingEl.classList.remove("hidden");
 
-  const h = document.createElement("h4");
-  h.textContent = "Please confirm";
-  const desc = document.createElement("div");
-  desc.className = "action-desc";
-  desc.textContent = action.description;
-
-  const row = document.createElement("div");
-  row.className = "actions";
-  const confirm = document.createElement("button");
-  confirm.className = "confirm";
-  confirm.textContent = "Confirm";
-  const cancel = document.createElement("button");
-  cancel.className = "cancel";
-  cancel.textContent = "Cancel";
-
-  confirm.onclick = async () => {
-    confirm.disabled = cancel.disabled = true;
-    confirm.textContent = "Working…";
-    try {
-      const res = await fetch("/api/confirm", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sessionId, action }),
-      });
-      const data = await res.json();
-      if (data.error) throw new Error(data.error);
-      const r = data.result;
-      addMessage("agent", action.tool === "remind_overdue"
-        ? `Reminders sent to ${r.reminded} of ${r.overdue} overdue invoices.`
-        : `Done. Invoice status is now ${r.status}.`);
-      pendingEl.classList.add("hidden");
-      loadInvoices();
-    } catch (err) {
-      addMessage("agent", `${err.message}`);
-      confirm.disabled = cancel.disabled = false;
-      confirm.textContent = "Confirm";
-    }
-  };
-  cancel.onclick = () => {
-    pendingEl.classList.add("hidden");
-    addMessage("agent", "Okay, I've cancelled that. Nothing was sent.");
+  const days = open.map((i) => daysFromNow(i.dueDate));
+  const min = Math.min(-7, ...days);
+  const max = Math.max(14, ...days);
+  const x = (d) => ((d - min) / (max - min)) * 100;
+  const label = (d) => {
+    const date = today();
+    date.setDate(date.getDate() + d);
+    return dateFmt.format(date);
   };
 
-  row.append(confirm, cancel);
-  pendingEl.append(h, desc, row);
+  let html = `<div class="axis"></div><div class="today" style="left:${x(0)}%"></div>
+    <span class="label now" style="left:${x(0)}%">Today</span>`;
+  for (const d of [min, max]) {
+    if (Math.abs(x(d) - x(0)) > 14) html += `<span class="label" style="left:${x(d)}%">${label(d)}</span>`;
+  }
+
+  const stacks = {};
+  for (const inv of open) {
+    const d = daysFromNow(inv.dueDate);
+    const slot = Math.round(x(d) / 3);
+    const level = (stacks[slot] = (stacks[slot] ?? -1) + 1);
+    const pos = x(d) + Math.floor(level / 4) * 1.5;
+    const edge = pos < 20 ? "start" : pos > 80 ? "end" : "";
+    const tip = esc(`${who(inv)}, ${money(inv.amount, inv.currency)}, ${dueText(inv).toLowerCase()}`);
+    html += `<button class="dot ${edge} ${d < 0 ? "late" : ""} ${inv.id === selected ? "on" : ""}" data-id="${esc(inv.id)}"
+      style="left:${pos}%;bottom:${32 + (level % 4) * 18}px" data-tip="${tip}" aria-label="${tip}"></button>`;
+  }
+  $("timeline").innerHTML = html;
 }
 
-async function sendMessage(text) {
-  hideStarters();
-  addMessage("user", text);
-  const typing = showTyping();
-  sendBtn.disabled = true;
-  try {
-    const res = await fetch("/api/chat", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sessionId, message: text, currency: currencyEl.value }),
-    });
-    const data = await res.json();
-    if (data.error) throw new Error(data.error);
-    typing.textContent = data.reply;
-    renderPending(data.pendingActions);
-    if (data.invoicesChanged) loadInvoices();
-  } catch (err) {
-    typing.textContent = `${err.message}`;
-  } finally {
-    sendBtn.disabled = false;
-    input.focus();
+function renderList() {
+  const names = ["All", "Draft", "Sent", "Overdue", "Paid"];
+  $("filters").innerHTML = names.map((n) => {
+    const count = n === "All" ? invoices.length : invoices.filter((i) => stage(i) === n).length;
+    return `<button data-filter="${n}" aria-pressed="${n === filter}">${n} ${count}</button>`;
+  }).join("");
+
+  const shown = invoices.filter((i) =>
+    (filter === "All" || stage(i) === filter) &&
+    `${who(i)} ${i.recipientEmail || ""} ${i.invoiceNumber || ""}`.toLowerCase().includes(query));
+
+  if (!shown.length) {
+    $("list").innerHTML = `<p class="empty">${invoices.length ? "No invoices match." : "No invoices yet. Ask the assistant to bill someone."}</p>`;
+    return;
   }
+  $("list").innerHTML = shown.map((inv) => {
+    const st = stage(inv);
+    return `<button class="inv ${inv.id === selected ? "on" : ""}" data-id="${esc(inv.id)}">
+      <span class="who">${esc(who(inv))}<small>${esc(inv.invoiceNumber ? "No. " + inv.invoiceNumber : inv.id)}</small></span>
+      <span class="when">${esc(dueText(inv))}</span>
+      <span class="tag ${esc(st)}">${esc(st)}</span>
+      <span class="amt">${esc(money(inv.amount, inv.currency))}</span>
+    </button>`;
+  }).join("");
 }
 
-form.addEventListener("submit", (e) => {
-  e.preventDefault();
-  const text = input.value.trim();
-  if (!text) return;
-  input.value = "";
-  sendMessage(text);
-});
-
-const startersEl = document.getElementById("starters");
-if (startersEl) {
-  startersEl.addEventListener("click", (e) => {
-    const card = e.target.closest(".starter");
-    if (!card) return;
-    sendMessage(card.dataset.send);
-  });
-}
-function hideStarters() {
-  if (startersEl) startersEl.style.display = "none";
-}
-
-document.getElementById("chips").addEventListener("click", (e) => {
-  const chip = e.target.closest(".chip");
-  if (!chip) return;
-  if (chip.dataset.send) {
-    sendMessage(chip.dataset.send);
-  } else if (chip.dataset.fill) {
-    input.value = chip.dataset.fill;
-    input.focus();
-  }
-});
-
-function renderStats(list) {
-  const cur = list[0]?.currency || "USD";
-  let outstanding = 0, paid = 0, overdueAmt = 0, overdueCount = 0, drafts = 0;
-  for (const inv of list) {
-    const amt = Number(inv.amount || 0);
-    if (["SENT", "UNPAID"].includes(inv.status)) outstanding += amt;
-    if (["PAID", "MARKED_AS_PAID"].includes(inv.status)) paid += amt;
-    if (inv.status === "DRAFT") drafts += 1;
-    if (isOverdue(inv)) { overdueCount += 1; overdueAmt += amt; }
-  }
-  document.getElementById("stat-outstanding").textContent = money(outstanding, cur);
-  document.getElementById("stat-overdue").textContent = money(overdueAmt, cur);
-  document.getElementById("stat-paid").textContent = money(paid, cur);
-  document.getElementById("stat-drafts").textContent = String(drafts);
-
-  const banner = document.getElementById("overdue-banner");
-  if (overdueCount > 0) {
-    document.getElementById("ob-text").textContent =
-      `${overdueCount} overdue invoice${overdueCount > 1 ? "s" : ""} worth ${money(overdueAmt, cur)}. Want to chase them?`;
-    banner.classList.remove("hidden");
-  } else {
-    banner.classList.add("hidden");
-  }
+function render() {
+  const focused = document.activeElement;
+  const box = focused?.closest?.("#list, #timeline, #filters");
+  const key = focused?.dataset?.id ? `[data-id="${focused.dataset.id}"]` : focused?.dataset?.filter ? `[data-filter="${focused.dataset.filter}"]` : null;
+  renderTotals();
+  renderTimeline();
+  renderList();
+  if (box && key) box.querySelector(key)?.focus({ preventScroll: true });
 }
 
 async function loadInvoices() {
   try {
-    const res = await fetch("/api/invoices");
-    const data = await res.json();
-    if (data.error) throw new Error(data.error);
-    const list = data.invoices || [];
-    renderStats(list);
-
-    if (!list.length) {
-      invoicesEl.innerHTML =
-        '<div class="empty"><p>No invoices yet.<br><span>Create one from the chat to see it here.</span></p></div>';
-      return;
-    }
-    invoicesEl.innerHTML = "";
-    for (const inv of list) {
-      const overdue = isOverdue(inv);
-      const statusLabel = overdue ? "OVERDUE" : inv.status;
-      const statusClass = overdue ? "overdue-badge" : inv.status;
-      const card = document.createElement("div");
-      card.className = "invoice";
-      card.innerHTML = `
-        <div class="row1">
-          <div class="inv-avatar">${initials(inv.recipientName || inv.recipientEmail)}</div>
-          <div class="inv-main">
-            <div class="inv-who">${inv.recipientName || inv.recipientEmail || "Unknown recipient"}</div>
-            <div class="inv-desc">${inv.description || "PayPal invoice"}</div>
-          </div>
-          <div class="inv-amount">${money(inv.amount, inv.currency)}</div>
-        </div>
-        <div class="inv-foot">
-          <span class="inv-meta inv-id">#${inv.invoiceNumber || (inv.id || "").slice(0, 12)}${inv.dueDate ? " · due " + inv.dueDate : ""}</span>
-          <span class="foot-right">
-            ${inv.status === "DRAFT" ? `<button class="card-send" data-id="${inv.id}" data-who="${(inv.recipientName || inv.recipientEmail || "").replace(/"/g, "")}">Send</button>` : ""}
-            ${["SENT", "UNPAID"].includes(inv.status) ? `<button class="card-paid" data-id="${inv.id}">Mark paid</button>` : ""}
-            <span class="status ${statusClass}">${statusLabel}</span>
-          </span>
-        </div>`;
-      invoicesEl.appendChild(card);
-    }
+    invoices = (await api("/api/invoices")).invoices || [];
+    render();
   } catch (err) {
-    invoicesEl.innerHTML = `<div class="empty"><p>${err.message}</p></div>`;
+    if (!invoices.length) $("list").innerHTML = `<p class="empty">${esc(err.message)}</p>`;
   }
 }
 
-document.getElementById("refresh").onclick = loadInvoices;
+function drawDrawer(inv) {
+  const st = stage(inv);
+  const step = { Draft: 0, Sent: 1, Overdue: 1, Paid: 2 }[st] ?? -1;
+  const actions = {
+    Draft: '<button class="primary" data-act="send_invoice">Send to client</button>',
+    Sent: '<button class="primary" data-act="mark_paid">Mark as paid</button><button class="ghost" data-act="send_reminder">Send reminder</button>',
+    Overdue: '<button class="primary" data-act="send_reminder">Send reminder</button><button class="ghost" data-act="mark_paid">Mark as paid</button>',
+  }[st] || "";
+  const link = inv.viewUrl?.startsWith("https://") && st !== "Draft"
+    ? `<p style="margin-top:20px"><a href="${esc(inv.viewUrl)}" target="_blank" rel="noopener">See what the client sees</a></p>` : "";
+  $("drawer").innerHTML = `
+    <button class="ghost close" data-close>Close</button>
+    <h2 id="drawer-title">${esc(who(inv))}</h2>
+    <p class="big">${esc(money(inv.amount, inv.currency))}</p>
+    <ol class="steps">${["Draft", "Sent", "Paid"].map((s, i) => `<li class="${i <= step ? "done" : ""}">${s}</li>`).join("")}</ol>
+    <dl>
+      <dt>Status</dt><dd><span class="tag ${esc(st)}">${esc(st)}</span></dd>
+      <dt>Due</dt><dd>${esc(!inv.dueDate ? "No due date" : st === "Sent" || st === "Overdue" ? `${shortDate(inv.dueDate)} (${dueText(inv).toLowerCase()})` : shortDate(inv.dueDate))}</dd>
+      ${inv.description ? `<dt>For</dt><dd>${esc(inv.description)}</dd>` : ""}
+      <dt>Email</dt><dd>${esc(inv.recipientEmail || "None")}</dd>
+      <dt>Number</dt><dd>${esc(inv.invoiceNumber || inv.id)}</dd>
+    </dl>
+    <div class="row">${actions}</div>${link}`;
+}
 
-document.getElementById("remind-all").onclick = async () => {
-  const btn = document.getElementById("remind-all");
-  if (!window.confirm("Send a reminder to every overdue invoice now?")) return;
-  btn.disabled = true;
-  btn.textContent = "Sending…";
+async function openInvoice(id) {
+  const inv = invoices.find((i) => i.id === id);
+  if (!inv) return;
+  selected = id;
+  render();
+  drawDrawer(inv);
+  if (!$("drawer").open) $("drawer").showModal();
   try {
-    const res = await fetch("/api/confirm", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sessionId, action: { tool: "remind_overdue", input: {} } }),
-    });
-    const data = await res.json();
-    if (data.error) throw new Error(data.error);
-    const r = data.result;
-    addMessage("agent", `Reminders sent to ${r.reminded} of ${r.overdue} overdue invoice${r.overdue > 1 ? "s" : ""}.`);
+    const full = await api("/api/invoices/" + encodeURIComponent(id));
+    if (selected === id) drawDrawer(full);
+  } catch {}
+}
+
+const ACTIONS = {
+  send_invoice: (inv) => ["Send this invoice?", `${who(inv)} will get an invoice for ${money(inv.amount, inv.currency)}.`, "Send invoice", "Invoice sent"],
+  send_reminder: (inv) => ["Send a reminder?", `${who(inv)} will be reminded about ${money(inv.amount, inv.currency)}.`, "Send reminder", "Reminder sent"],
+  mark_paid: (inv) => ["Mark as paid?", `This records ${money(inv.amount, inv.currency)} from ${who(inv)} as received.`, "Mark as paid", "Marked as paid"],
+};
+
+async function runAction(tool, id, btn) {
+  const inv = invoices.find((i) => i.id === id);
+  const [title, text, yes, done] = ACTIONS[tool](inv);
+  if (!(await ask(title, text, yes))) return;
+  btn.disabled = true;
+  try {
+    await api("/api/confirm", { sessionId, action: { tool, input: { invoiceId: id } } });
+    $("drawer").close();
+    toast(done);
     loadInvoices();
   } catch (err) {
-    addMessage("agent", `${err.message}`);
+    toast(err.message);
+    btn.disabled = false;
+  }
+}
+
+const remindResult = (r) => `Reminders sent for ${r.reminded} of ${r.overdue} overdue invoices`;
+
+$("list").onclick = $("timeline").onclick = (e) => {
+  const el = e.target.closest("[data-id]");
+  if (el) openInvoice(el.dataset.id);
+};
+$("filters").onclick = (e) => {
+  const el = e.target.closest("[data-filter]");
+  if (!el) return;
+  filter = el.dataset.filter;
+  render();
+};
+$("search").oninput = (e) => {
+  query = e.target.value.trim().toLowerCase();
+  renderList();
+};
+$("drawer").onclick = (e) => {
+  if (e.target === $("drawer") && e.offsetX < 0) return $("drawer").close();
+  if (e.target.closest("[data-close]")) return $("drawer").close();
+  const btn = e.target.closest("[data-act]");
+  if (btn) runAction(btn.dataset.act, selected, btn);
+};
+$("drawer").onclose = () => {
+  selected = null;
+  render();
+};
+$("remind-all").onclick = async (e) => {
+  const btn = e.currentTarget;
+  const late = invoices.filter((i) => stage(i) === "Overdue");
+  if (!(await ask("Remind every overdue client?", `This sends ${late.length} reminder${late.length > 1 ? "s" : ""} through PayPal.`, "Send reminders"))) return;
+  btn.disabled = true;
+  try {
+    toast(remindResult((await api("/api/confirm", { sessionId, action: { tool: "remind_overdue", input: {} } })).result));
+  } catch (err) {
+    toast(err.message);
   } finally {
     btn.disabled = false;
-    btn.textContent = "Remind all";
   }
 };
 
-invoicesEl.addEventListener("click", async (e) => {
-  const sendBtn = e.target.closest(".card-send");
-  const paidBtn = e.target.closest(".card-paid");
-  const btn = sendBtn || paidBtn;
-  if (!btn) return;
-
-  const id = btn.dataset.id;
-  const tool = sendBtn ? "send_invoice" : "mark_paid";
-  const who = btn.dataset.who;
-  const label = btn.textContent;
-
-  const prompt = sendBtn
-    ? `Send this invoice${who ? " to " + who : ""}? The recipient will be notified.`
-    : "Mark this invoice as paid? This records a payment against it.";
-  if (!window.confirm(prompt)) return;
-
-  btn.disabled = true;
-  btn.textContent = "Working…";
-  try {
-    const res = await fetch("/api/confirm", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sessionId, action: { tool, input: { invoiceId: id } } }),
-    });
-    const data = await res.json();
-    if (data.error) throw new Error(data.error);
-    const msg = sendBtn ? `Invoice sent${who ? " to " + who : ""}.` : "Marked as paid.";
-    addMessage("agent", `${msg} Status: ${data.result.status}.`);
-    loadInvoices();
-  } catch (err) {
-    addMessage("agent", `${err.message}`);
-    btn.disabled = false;
-    btn.textContent = label;
+// Gemini answers with light markdown: bold text and bullet lists.
+function format(text) {
+  const bold = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/`(.+?)`/g, "$1");
+  let html = "";
+  let inList = false;
+  for (const line of text.split("\n")) {
+    const item = line.match(/^\s*[-*]\s+(.*)/);
+    if (!!item !== inList) {
+      html += item ? "<ul>" : "</ul>";
+      inList = !!item;
+    }
+    if (item) html += `<li>${bold(item[1])}</li>`;
+    else if (line.trim()) html += `<p>${bold(line)}</p>`;
   }
-});
+  return html + (inList ? "</ul>" : "");
+}
 
-fetch("/api/health")
-  .then((r) => r.json())
+function addMessage(role, text) {
+  const el = document.createElement("div");
+  el.className = "msg " + role;
+  el.textContent = text;
+  $("messages").append(el);
+  $("messages").scrollTop = $("messages").scrollHeight;
+  return el;
+}
+
+function showPending(actions) {
+  const box = $("pending");
+  box.hidden = !actions?.length;
+  if (box.hidden) return;
+  const [action, ...rest] = actions;
+  const inv = invoices.find((i) => i.id === action.input?.invoiceId);
+  const text = inv && ACTIONS[action.tool] ? ACTIONS[action.tool](inv)[1] : action.description;
+  box.innerHTML = `<p>${esc(text)}</p><div class="row"><button class="primary">Confirm</button><button class="ghost">Cancel</button></div>`;
+  const [yes, no] = box.querySelectorAll("button");
+  yes.onclick = async () => {
+    yes.disabled = no.disabled = true;
+    try {
+      const { result } = await api("/api/confirm", { sessionId, action });
+      addMessage("agent", action.tool === "remind_overdue" ? remindResult(result) + "." : `Done. This invoice is now ${stage(result).toLowerCase()}.`);
+      showPending(rest);
+      loadInvoices();
+    } catch (err) {
+      addMessage("agent error", err.message);
+      yes.disabled = no.disabled = false;
+    }
+  };
+  no.onclick = () => {
+    addMessage("agent", "Cancelled. Nothing was changed.");
+    showPending(rest);
+  };
+}
+
+let busy = false;
+async function sendMessage(text) {
+  if (busy) return;
+  busy = true;
+  $("send").disabled = true;
+  $("starters").hidden = true;
+  addMessage("user", text);
+  const reply = addMessage("agent busy", "Working on it...");
+  try {
+    const data = await api("/api/chat", { sessionId, message: text, currency: $("currency").value });
+    reply.className = "msg agent";
+    reply.innerHTML = format(data.reply);
+    if (data.invoicesChanged) await loadInvoices();
+    showPending(data.pendingActions);
+  } catch (err) {
+    reply.className = "msg agent error";
+    reply.textContent = err.message;
+  } finally {
+    busy = false;
+    $("send").disabled = false;
+    $("messages").scrollTop = $("messages").scrollHeight;
+  }
+}
+
+$("composer").onsubmit = (e) => {
+  e.preventDefault();
+  const text = $("input").value.trim();
+  if (!text || busy) return;
+  $("input").value = "";
+  sendMessage(text);
+};
+$("input").onkeydown = (e) => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+    e.preventDefault();
+    $("composer").requestSubmit();
+  }
+};
+$("starters").onclick = (e) => {
+  const btn = e.target.closest("button");
+  if (btn?.dataset.send) sendMessage(btn.dataset.send);
+  else if (btn) {
+    $("input").value = btn.dataset.fill;
+    $("input").focus();
+  }
+};
+
+$("currency").value = store.get("payagent-currency") || "USD";
+$("currency").onchange = (e) => store.set("payagent-currency", e.target.value);
+
+const isDark = () => (document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark";
+$("theme").textContent = isDark() ? "Light mode" : "Dark mode";
+$("theme").onclick = () => {
+  const next = isDark() ? "light" : "dark";
+  document.documentElement.dataset.theme = next;
+  store.set("payagent-theme", next);
+  $("theme").textContent = next === "dark" ? "Light mode" : "Dark mode";
+};
+
+document.querySelector(".views").onclick = (e) => {
+  const view = e.target.dataset.view;
+  if (!view) return;
+  document.body.dataset.view = view;
+  for (const b of e.currentTarget.children) b.setAttribute("aria-pressed", b.dataset.view === view);
+};
+
+api("/api/health")
   .then((d) => {
-    document.getElementById("env-badge").textContent = d.env || "sandbox";
-    const dot = document.getElementById("conn-dot");
-    dot.classList.add(d.ok ? "online" : "offline");
-    dot.title = d.ok ? "Connected" : "Missing config: " + (d.missing || []).join(", ");
+    $("env").textContent = d.ok ? (d.env === "live" ? "Live" : "Sandbox") : "Setup needed: " + d.missing.join(", ");
+    $("env").classList.toggle("offline", !d.ok);
   })
-  .catch(() => document.getElementById("conn-dot").classList.add("offline"));
+  .catch(() => {
+    $("env").textContent = "Offline";
+    $("env").classList.add("offline");
+  });
 
 loadInvoices();
-
-setInterval(() => {
-  if (document.visibilityState !== "visible") return;
-  const ar = document.getElementById("autorefresh");
-  ar.classList.add("pulse");
-  setTimeout(() => ar.classList.remove("pulse"), 800);
-  loadInvoices();
-}, 15000);
+setInterval(() => document.visibilityState === "visible" && loadInvoices(), 15000);

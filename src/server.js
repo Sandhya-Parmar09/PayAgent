@@ -3,7 +3,7 @@ import express from "express";
 import { fileURLToPath } from "url";
 import { dirname, join } from "path";
 import { runTurn, confirmAction, resetSession } from "./agent.js";
-import { listInvoices, getInsights, paypalMeta } from "./paypal.js";
+import { listInvoices, getInvoice, getInsights, summarize, paypalMeta } from "./paypal.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -66,9 +66,18 @@ app.post("/api/confirm", async (req, res) => {
 
 app.get("/api/invoices", async (req, res) => {
   try {
-    res.json({ invoices: await listInvoices({}) });
+    res.json({ invoices: await listInvoices() });
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+app.get("/api/invoices/:id", async (req, res) => {
+  if (!/^[A-Z0-9-]+$/.test(req.params.id)) return res.status(400).json({ error: "Invalid invoice id" });
+  try {
+    res.json(summarize(await getInvoice(req.params.id)));
+  } catch (err) {
+    res.status(500).json({ error: friendlyError(err) });
   }
 });
 

@@ -38,11 +38,9 @@ to it:
 - **Cash-flow insights.** Ask "how's my cash flow?" and it summarizes what you're
   owed, what's overdue, what's been paid, and your most overdue client.
 - **Chase everyone at once.** Say "remind everyone who's overdue" (or click
-  **Remind all**) and it sends a reminder to every late payer in one step.
-- **Live dashboard.** A side panel shows every invoice with its amount, recipient,
-  due date, and status (draft, sent, paid), plus tiles for outstanding, overdue,
-  paid, and drafts. It auto-refreshes, and flags overdue invoices with a nudge to
-  chase them.
+  **Remind overdue**) and it sends a reminder to every late payer in one step.
+- **Dashboard.** Totals for each currency, a timeline of when money is due, and
+  filters and search. Click an invoice to send it, send a reminder or mark it paid.
 
 ## How it works
 
@@ -96,7 +94,7 @@ docker compose up --build
 2. `Send it`, then confirm, and the status changes to sent.
 3. Click **Mark paid** on a sent invoice, or say `mark it paid`, to complete the cycle.
 4. `How's my cash flow?` gives you a summary of what's owed and what to chase.
-5. `Remind everyone who's overdue` (or the **Remind all** button) chases every late payer at once.
+5. `Remind everyone who's overdue` (or the **Remind overdue** button) chases every late payer at once.
 
 You can verify invoices independently by signing in to the sandbox business
 account at https://www.sandbox.paypal.com/.

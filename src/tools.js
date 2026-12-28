@@ -108,7 +108,7 @@ export const functionDeclarations = [
   {
     name: "get_insights",
     description:
-      "Get a cash-flow summary: total outstanding, overdue count and amount, total paid, number of drafts, and the most overdue invoice. Use this to answer 'how's my cash flow?', 'what do I need to chase?', or to give a proactive summary.",
+      "Get a cash-flow summary: outstanding, overdue and paid totals for each currency, the number of overdue invoices and drafts, and the most overdue invoice. Use this to answer 'how's my cash flow?', 'what do I need to chase?', or to give a proactive summary.",
     parameters: { type: Type.OBJECT, properties: {} },
   },
   {
@@ -131,7 +131,7 @@ export async function executeTool(name, input) {
     case "send_reminder":
       return await sendReminder(input);
     case "list_invoices":
-      return await listInvoices(input);
+      return await listInvoices();
     case "get_invoice":
       return summarize(await getInvoice(input.invoiceId));
     case "mark_paid":

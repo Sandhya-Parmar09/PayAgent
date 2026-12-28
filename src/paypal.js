@@ -170,11 +170,19 @@ export async function recordPayment({ invoiceId }) {
   return summarize(await getInvoice(invoiceId));
 }
 
-export async function listInvoices({ pageSize = 20 } = {}) {
-  const data = await ppFetch(
-    `/v2/invoicing/invoices?page_size=${pageSize}&total_required=true`,
-  );
-  return (data.items || []).map(summarize);
+export async function listInvoices() {
+  const invoices = [];
+  let page = 1;
+  let pages = 1;
+  while (page <= pages && page <= 10) {
+    const data = await ppFetch(
+      `/v2/invoicing/invoices?page=${page}&page_size=100&total_required=true`,
+    );
+    invoices.push(...(data.items || []));
+    pages = data.total_pages || 1;
+    page++;
+  }
+  return invoices.map(summarize);
 }
 
 export async function getInvoice(invoiceId) {
@@ -204,60 +212,63 @@ export function summarize(invoice) {
     currency: amt.currency_code || invoice?.detail?.currency_code || null,
     dueDate: invoice?.detail?.payment_term?.due_date || null,
     invoiceNumber: invoice?.detail?.invoice_number || null,
+    viewUrl: invoice?.detail?.metadata?.recipient_view_url || null,
   };
 }
 
-// An invoice is overdue when it has been sent, isn't paid, and its due date
-// has passed.
-function isOverdue(s) {
-  if (!["SENT", "UNPAID"].includes(s.status) || !s.dueDate) return false;
-  const today = new Date(new Date().toISOString().slice(0, 10));
-  return new Date(s.dueDate) < today;
+const UNPAID = ["SENT", "UNPAID"];
+const PAID = ["PAID", "MARKED_AS_PAID"];
+
+function isOverdue(inv) {
+  const today = new Date().toISOString().slice(0, 10);
+  return UNPAID.includes(inv.status) && !!inv.dueDate && inv.dueDate < today;
 }
 
+// Amounts are grouped by currency, never added across currencies.
 export function computeInsights(list) {
-  const today = new Date(new Date().toISOString().slice(0, 10));
-  let outstanding = 0, overdueAmount = 0, overdueCount = 0, paidTotal = 0, draftCount = 0;
-  let oldest = null;
-  const currencyCounts = {};
+  const totals = {};
+  let overdueCount = 0;
+  let draftCount = 0;
+  let oldestOverdue = null;
 
-  for (const i of list) {
-    const amt = Number(i.amount || 0);
-    if (i.currency) currencyCounts[i.currency] = (currencyCounts[i.currency] || 0) + 1;
-    if (["SENT", "UNPAID"].includes(i.status)) {
-      outstanding += amt;
-      if (isOverdue(i)) {
-        overdueCount++;
-        overdueAmount += amt;
-        const days = Math.floor((today - new Date(i.dueDate)) / 86_400_000);
-        if (!oldest || days > oldest.days) {
-          oldest = { id: i.id, recipient: i.recipientName || i.recipientEmail, days, amount: amt, currency: i.currency };
-        }
+  for (const inv of list) {
+    if (inv.status === "DRAFT") draftCount++;
+    const unpaid = UNPAID.includes(inv.status);
+    const paid = PAID.includes(inv.status);
+    if (!unpaid && !paid) continue;
+
+    const cur = inv.currency || "USD";
+    const t = (totals[cur] ||= { outstanding: 0, overdue: 0, paid: 0 });
+    const amount = Number(inv.amount || 0);
+    if (paid) t.paid += amount;
+    if (unpaid) t.outstanding += amount;
+    if (isOverdue(inv)) {
+      t.overdue += amount;
+      overdueCount++;
+      if (!oldestOverdue || inv.dueDate < oldestOverdue.dueDate) {
+        oldestOverdue = {
+          id: inv.id,
+          recipient: inv.recipientName || inv.recipientEmail,
+          dueDate: inv.dueDate,
+          amount,
+          currency: cur,
+        };
       }
     }
-    if (["PAID", "MARKED_AS_PAID"].includes(i.status)) paidTotal += amt;
-    if (i.status === "DRAFT") draftCount++;
   }
 
-  const currency = Object.keys(currencyCounts).sort((a, b) => currencyCounts[b] - currencyCounts[a])[0] || "USD";
-  return {
-    currency,
-    total: list.length,
-    outstanding: Number(outstanding.toFixed(2)),
-    overdueCount,
-    overdueAmount: Number(overdueAmount.toFixed(2)),
-    paidTotal: Number(paidTotal.toFixed(2)),
-    draftCount,
-    oldestOverdue: oldest,
-  };
+  for (const t of Object.values(totals)) {
+    for (const k of Object.keys(t)) t[k] = Number(t[k].toFixed(2));
+  }
+  return { total: list.length, totalsByCurrency: totals, overdueCount, draftCount, oldestOverdue };
 }
 
 export async function getInsights() {
-  return computeInsights(await listInvoices({ pageSize: 50 }));
+  return computeInsights(await listInvoices());
 }
 
 export async function remindAllOverdue() {
-  const list = await listInvoices({ pageSize: 50 });
+  const list = await listInvoices();
   const overdue = list.filter(isOverdue);
   let reminded = 0;
   const failed = [];
