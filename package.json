@@ -1,7 +1,7 @@
 {
   "name": "payagent",
   "version": "1.0.0",
-  "description": "PayAgent — an AI invoicing & payments agent built on PayPal (sandbox) + Google Gemini. PayPal AI Hackathon entry.",
+  "description": "Create, send and track PayPal invoices from a chat box",
   "type": "module",
   "main": "src/server.js",
   "scripts": {

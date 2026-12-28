@@ -45,7 +45,6 @@ async function getAccessToken() {
   return cachedToken;
 }
 
-// Generic authenticated request helper.
 async function ppFetch(path, { method = "GET", body } = {}) {
   const token = await getAccessToken();
   const res = await withRetry(
@@ -80,10 +79,7 @@ function formatAmount(value) {
   return Number(value).toFixed(2);
 }
 
-// --- The operations the agent can perform -----------------------------------
-
-// Create a DRAFT invoice. Nothing is sent and no money moves — this is the safe
-// "propose" step. Sending is a separate, confirmed action (see sendInvoice).
+// Creates a draft only. sendInvoice is what notifies the client.
 export async function createDraftInvoice({
   recipientEmail,
   recipientName,
@@ -131,8 +127,6 @@ export async function createDraftInvoice({
   return summarize(invoice);
 }
 
-// Send an existing draft invoice to the recipient. This is the real action
-// gated behind user confirmation in the app.
 export async function sendInvoice({ invoiceId }) {
   await ppFetch(`/v2/invoicing/invoices/${invoiceId}/send`, {
     method: "POST",
@@ -142,7 +136,6 @@ export async function sendInvoice({ invoiceId }) {
   return summarize(invoice);
 }
 
-// Send a payment reminder for an unpaid invoice. Also a confirmed action.
 export async function sendReminder({ invoiceId, subject, note }) {
   await ppFetch(`/v2/invoicing/invoices/${invoiceId}/remind`, {
     method: "POST",
@@ -155,9 +148,7 @@ export async function sendReminder({ invoiceId, subject, note }) {
   return summarize(invoice);
 }
 
-// Record a payment against a sent invoice, marking it paid. Useful when a
-// client pays by bank transfer/cash outside PayPal, and for demoing the full
-// DRAFT -> SENT -> PAID lifecycle.
+// For clients who pay outside PayPal (bank transfer, cash).
 export async function recordPayment({ invoiceId }) {
   const invoice = await getInvoice(invoiceId);
   const value =
@@ -192,7 +183,7 @@ export async function getInvoice(invoiceId) {
   return invoice; // raw; callers that want a summary call summarize()
 }
 
-// Turn a raw PayPal invoice into a compact, UI- and model-friendly shape.
+// Keep only the fields the dashboard and the model need.
 export function summarize(invoice) {
   const recipient = invoice?.primary_recipients?.[0]?.billing_info || {};
   const amt =
@@ -214,6 +205,71 @@ export function summarize(invoice) {
     dueDate: invoice?.detail?.payment_term?.due_date || null,
     invoiceNumber: invoice?.detail?.invoice_number || null,
   };
+}
+
+// An invoice is overdue when it has been sent, isn't paid, and its due date
+// has passed.
+function isOverdue(s) {
+  if (!["SENT", "UNPAID"].includes(s.status) || !s.dueDate) return false;
+  const today = new Date(new Date().toISOString().slice(0, 10));
+  return new Date(s.dueDate) < today;
+}
+
+export function computeInsights(list) {
+  const today = new Date(new Date().toISOString().slice(0, 10));
+  let outstanding = 0, overdueAmount = 0, overdueCount = 0, paidTotal = 0, draftCount = 0;
+  let oldest = null;
+  const currencyCounts = {};
+
+  for (const i of list) {
+    const amt = Number(i.amount || 0);
+    if (i.currency) currencyCounts[i.currency] = (currencyCounts[i.currency] || 0) + 1;
+    if (["SENT", "UNPAID"].includes(i.status)) {
+      outstanding += amt;
+      if (isOverdue(i)) {
+        overdueCount++;
+        overdueAmount += amt;
+        const days = Math.floor((today - new Date(i.dueDate)) / 86_400_000);
+        if (!oldest || days > oldest.days) {
+          oldest = { id: i.id, recipient: i.recipientName || i.recipientEmail, days, amount: amt, currency: i.currency };
+        }
+      }
+    }
+    if (["PAID", "MARKED_AS_PAID"].includes(i.status)) paidTotal += amt;
+    if (i.status === "DRAFT") draftCount++;
+  }
+
+  const currency = Object.keys(currencyCounts).sort((a, b) => currencyCounts[b] - currencyCounts[a])[0] || "USD";
+  return {
+    currency,
+    total: list.length,
+    outstanding: Number(outstanding.toFixed(2)),
+    overdueCount,
+    overdueAmount: Number(overdueAmount.toFixed(2)),
+    paidTotal: Number(paidTotal.toFixed(2)),
+    draftCount,
+    oldestOverdue: oldest,
+  };
+}
+
+export async function getInsights() {
+  return computeInsights(await listInvoices({ pageSize: 50 }));
+}
+
+export async function remindAllOverdue() {
+  const list = await listInvoices({ pageSize: 50 });
+  const overdue = list.filter(isOverdue);
+  let reminded = 0;
+  const failed = [];
+  for (const inv of overdue) {
+    try {
+      await sendReminder({ invoiceId: inv.id });
+      reminded++;
+    } catch {
+      failed.push(inv.id);
+    }
+  }
+  return { overdue: overdue.length, reminded, failed: failed.length };
 }
 
 export const paypalMeta = { env: ENV, base: BASE };

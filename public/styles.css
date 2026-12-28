@@ -14,7 +14,6 @@
   --danger: #dc2626;
   --shadow: 0 1px 3px rgba(16,32,55,.06), 0 8px 24px rgba(16,32,55,.06);
   --radius: 14px;
-  /* Make native controls (dropdowns, scrollbars) follow the active theme. */
   color-scheme: light dark;
 }
 
@@ -44,7 +43,7 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* ---------- Header ---------- */
+/* header */
 .app-header {
   display: flex; align-items: center; justify-content: space-between;
   padding: 14px 22px;
@@ -74,7 +73,7 @@ body {
 .status-dot.online { background: #4ade80; }
 .status-dot.offline { background: #f87171; }
 
-/* ---------- Layout ---------- */
+/* layout */
 .layout {
   flex: 1;
   display: grid;
@@ -85,7 +84,7 @@ body {
   overflow: hidden;
 }
 
-/* ---------- Chat ---------- */
+/* chat */
 .chat-panel {
   background: var(--panel);
   border: 1px solid var(--border);
@@ -138,7 +137,7 @@ body {
 .typing span:nth-child(3) { animation-delay: .4s; }
 @keyframes blink { 0%,60%,100% { opacity: .3; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-3px); } }
 
-/* ---------- Composer ---------- */
+/* composer */
 .composer-wrap { border-top: 1px solid var(--border); padding: 12px 14px 14px; background: var(--panel); }
 .chips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
 .chip {
@@ -170,7 +169,7 @@ body {
 .composer button:hover { transform: translateY(-1px); }
 .composer button:disabled { opacity: .45; cursor: default; transform: none; }
 
-/* ---------- Pending confirmation ---------- */
+/* pending confirmation */
 .pending {
   margin: 0 14px 12px; padding: 15px;
   background: linear-gradient(135deg, #fff9ec, #fff4d9);
@@ -186,7 +185,7 @@ body {
 .pending button.confirm { background: var(--ok); color: #fff; box-shadow: 0 4px 12px rgba(22,163,74,.3); }
 .pending button.cancel { background: #fff; color: var(--muted); border: 1px solid var(--border); }
 
-/* ---------- Dashboard ---------- */
+/* dashboard */
 .dashboard {
   background: var(--panel);
   border: 1px solid var(--border);
@@ -194,12 +193,34 @@ body {
   display: flex; flex-direction: column; overflow: hidden;
   box-shadow: var(--shadow);
 }
-.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--border); border-bottom: 1px solid var(--border); }
-.stat { background: var(--panel); padding: 14px 12px; display: flex; flex-direction: column; gap: 3px; }
-.stat-label { font-size: 10.5px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); font-weight: 700; }
-.stat-value { font-size: 17px; font-weight: 800; letter-spacing: -.3px; }
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: var(--border); border-bottom: 1px solid var(--border); }
+.stat { background: var(--panel); padding: 13px 10px; display: flex; flex-direction: column; gap: 3px; }
+.stat-label { font-size: 9.5px; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); font-weight: 700; }
+.stat-value { font-size: 15.5px; font-weight: 800; letter-spacing: -.3px; }
 .stat-value.paid { color: var(--ok); }
 .stat-value.overdue { color: var(--danger); }
+
+/* overdue nudge banner */
+.overdue-banner {
+  display: flex; align-items: center; gap: 10px;
+  margin: 12px 14px 0; padding: 11px 14px;
+  background: linear-gradient(135deg, #fef2f2, #fee2e2);
+  border: 1px solid #fecaca; border-radius: 11px;
+}
+.overdue-banner.hidden { display: none; }
+.ob-text { flex: 1; font-size: 12.8px; color: #991b1b; font-weight: 600; line-height: 1.35; }
+.ob-btn {
+  background: var(--danger); color: #fff; border: none; border-radius: 8px;
+  padding: 7px 13px; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(220,38,38,.3); transition: transform .1s, opacity .15s;
+}
+.ob-btn:hover { transform: translateY(-1px); }
+.ob-btn:disabled { opacity: .6; cursor: default; transform: none; }
+
+.dash-head-right { display: flex; align-items: center; gap: 10px; }
+.autorefresh { font-size: 10.5px; font-weight: 700; color: var(--ok); letter-spacing: .3px; opacity: .85; }
+.autorefresh.pulse { animation: pulse .8s ease; }
+@keyframes pulse { 0% { opacity: .4; } 50% { opacity: 1; } 100% { opacity: .85; } }
 
 .dash-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px 10px; }
 .dash-head h2 { margin: 0; font-size: 15px; font-weight: 700; }
@@ -212,7 +233,6 @@ body {
 .invoices { flex: 1; overflow-y: auto; padding: 4px 12px 14px; }
 
 .empty { color: var(--muted); text-align: center; margin-top: 44px; }
-.empty-icon { font-size: 40px; margin-bottom: 8px; }
 .empty p { font-size: 14px; margin: 0; line-height: 1.6; }
 .empty span { font-size: 12.5px; opacity: .7; }
 
@@ -260,7 +280,7 @@ body {
 .messages::-webkit-scrollbar, .invoices::-webkit-scrollbar { width: 8px; }
 .messages::-webkit-scrollbar-thumb, .invoices::-webkit-scrollbar-thumb { background: var(--border); border-radius: 8px; }
 
-/* ---------- Responsive ---------- */
+/* responsive */
 @media (max-width: 860px) {
   .layout { grid-template-columns: 1fr; padding: 14px; gap: 14px; }
   .dashboard { order: -1; max-height: 42vh; }

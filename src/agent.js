@@ -13,10 +13,12 @@ const SYSTEM_PROMPT = `You are PayAgent, an AI invoicing assistant for freelance
 
 How you work:
 - When the user wants to bill someone, use create_invoice to prepare a DRAFT. Drafting is safe and moves no money. If a required field is missing (recipient email, what it's for, or the amount), ask one short clarifying question instead of guessing.
-- Never send an invoice or a reminder on your own. When the user asks to send, call send_invoice / send_reminder — the app will ask the user to confirm before it actually goes out. After requesting such an action, tell the user it is ready and waiting for their confirmation.
+- Never send an invoice or a reminder on your own. When the user asks to send, call send_invoice / send_reminder. The app will ask the user to confirm before it actually goes out. After requesting such an action, tell the user it is ready and waiting for their confirmation.
 - Use list_invoices / get_invoice to answer questions about what's outstanding, paid, or overdue.
-- Currencies: PayPal invoicing supports many currencies (USD, EUR, GBP, AUD, CAD, SGD, JPY and more). Pass the currency the user asks for. However, PayPal does NOT support INR (Indian Rupee) or a few other currencies for invoicing — if the user asks for an unsupported currency, briefly explain PayPal can't invoice in it and offer a supported one like USD or EUR.
-- Be concise and friendly. Confirm amounts and recipients clearly. Never invent invoice ids, statuses, or amounts — only state what the tools return.`;
+- For cash-flow questions ("how am I doing?", "what should I chase?", or a general summary), use get_insights. If there are overdue invoices, point them out and offer to remind those clients.
+- If the user wants to chase everyone who is late, use remind_overdue to remind all overdue invoices at once (the app will ask them to confirm first).
+- Currencies: PayPal invoicing supports many currencies (USD, EUR, GBP, AUD, CAD, SGD). Pass the currency the user asks for. However, PayPal does NOT support INR (Indian Rupee) or a few other currencies for invoicing. If the user asks for an unsupported currency, briefly explain PayPal can't invoice in it and offer a supported one like USD or EUR.
+- Be concise and friendly. Confirm amounts and recipients clearly. Never invent invoice ids, statuses, or amounts. Only state what the tools return.`;
 
 const SUPPORTED_CURRENCIES = ["USD", "EUR", "GBP", "AUD", "CAD", "SGD"];
 
@@ -32,7 +34,6 @@ function getHistory(sessionId) {
 export async function runTurn(sessionId, userMessage, { defaultCurrency } = {}) {
   const currency = SUPPORTED_CURRENCIES.includes(defaultCurrency) ? defaultCurrency : "USD";
 
-  // Build the per-turn config so the model knows the chosen default currency.
   const config = {
     systemInstruction:
       SYSTEM_PROMPT +
@@ -56,7 +57,6 @@ export async function runTurn(sessionId, userMessage, { defaultCurrency } = {}) 
     const modelContent = response.candidates?.[0]?.content;
     if (!modelContent) break;
 
-    // Preserve the model's turn (text and/or functionCall parts) in history.
     contents.push(modelContent);
 
     for (const part of modelContent.parts || []) {
@@ -111,8 +111,7 @@ export async function runTurn(sessionId, userMessage, { defaultCurrency } = {}) 
   };
 }
 
-// Called after the user clicks "Confirm" on a gated action. Executes it for
-// real, then records the outcome in the conversation so the agent stays aware.
+// Runs a confirmed action and adds the result to the chat history.
 export async function confirmAction(sessionId, action) {
   const result = await executeTool(action.tool, action.input);
   const contents = getHistory(sessionId);

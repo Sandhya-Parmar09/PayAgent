@@ -29,7 +29,7 @@ export async function withRetry(fn, { retries = 3, baseDelayMs = 700, label = "r
       if (!isTransient(err) || attempt === retries) break;
       const delay = baseDelayMs * attempt; // 700ms, 1400ms, ...
       console.warn(
-        `[retry] ${label} failed (attempt ${attempt}/${retries}): ${err.message} — retrying in ${delay}ms`,
+        `[retry] ${label} failed (attempt ${attempt}/${retries}): ${err.message}, retrying in ${delay}ms`,
       );
       await new Promise((r) => setTimeout(r, delay));
     }

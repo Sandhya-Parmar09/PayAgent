@@ -9,15 +9,16 @@ import {
   recordPayment,
   listInvoices,
   getInvoice,
+  getInsights,
+  remindAllOverdue,
   summarize,
 } from "./paypal.js";
 
-// Gemini function declarations.
 export const functionDeclarations = [
   {
     name: "create_invoice",
     description:
-      "Create a DRAFT PayPal invoice. This does NOT send it and moves no money — it just prepares the invoice so the user can review it. Use this whenever the user wants to bill someone. Ask for any missing required fields first.",
+      "Create a DRAFT PayPal invoice. This does NOT send it and moves no money, it just prepares the invoice so the user can review it. Use this whenever the user wants to bill someone. Ask for any missing required fields first.",
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -68,7 +69,7 @@ export const functionDeclarations = [
   {
     name: "send_reminder",
     description:
-      "Send a payment reminder for an unpaid invoice. Real action — requires the user's explicit confirmation.",
+      "Send a payment reminder for an unpaid invoice. Requires the user's explicit confirmation.",
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -104,12 +105,22 @@ export const functionDeclarations = [
       required: ["invoiceId"],
     },
   },
+  {
+    name: "get_insights",
+    description:
+      "Get a cash-flow summary: total outstanding, overdue count and amount, total paid, number of drafts, and the most overdue invoice. Use this to answer 'how's my cash flow?', 'what do I need to chase?', or to give a proactive summary.",
+    parameters: { type: Type.OBJECT, properties: {} },
+  },
+  {
+    name: "remind_overdue",
+    description:
+      "Send a payment reminder to every overdue invoice at once. Real action that notifies clients, so it requires the user's explicit confirmation.",
+    parameters: { type: Type.OBJECT, properties: {} },
+  },
 ];
 
-// Actions that require human confirmation before they run.
-export const GATED = new Set(["send_invoice", "send_reminder", "mark_paid"]);
+export const GATED = new Set(["send_invoice", "send_reminder", "mark_paid", "remind_overdue"]);
 
-// Execute a tool call for real against PayPal.
 export async function executeTool(name, input) {
   input = input || {};
   switch (name) {
@@ -125,13 +136,16 @@ export async function executeTool(name, input) {
       return summarize(await getInvoice(input.invoiceId));
     case "mark_paid":
       return await recordPayment(input);
+    case "get_insights":
+      return await getInsights();
+    case "remind_overdue":
+      return await remindAllOverdue();
     default:
       throw new Error(`Unknown tool: ${name}`);
   }
 }
 
-// A short, human-readable description of a pending gated action, for the
-// confirmation card in the UI.
+// Text for the confirmation card.
 export function describeAction(name, input) {
   if (name === "send_invoice")
     return `Send invoice ${input.invoiceId} to its recipient`;
@@ -139,5 +153,7 @@ export function describeAction(name, input) {
     return `Send a payment reminder for invoice ${input.invoiceId}`;
   if (name === "mark_paid")
     return `Mark invoice ${input.invoiceId} as paid`;
+  if (name === "remind_overdue")
+    return `Send a reminder to every overdue invoice`;
   return `${name} ${JSON.stringify(input)}`;
 }

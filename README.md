@@ -35,25 +35,20 @@ to it:
   status straight from PayPal.
 - **Mark invoices paid.** Record a payment when a client pays, so you can follow
   an invoice all the way from draft to paid.
+- **Cash-flow insights.** Ask "how's my cash flow?" and it summarizes what you're
+  owed, what's overdue, what's been paid, and your most overdue client.
+- **Chase everyone at once.** Say "remind everyone who's overdue" (or click
+  **Remind all**) and it sends a reminder to every late payer in one step.
 - **Live dashboard.** A side panel shows every invoice with its amount, recipient,
-  due date, and status (draft, sent, paid), plus totals for outstanding and paid.
-
-It is agentic commerce: the AI does not just talk about payments, it acts on
-PayPal for you, with a human confirmation step before any money action.
+  due date, and status (draft, sent, paid), plus tiles for outstanding, overdue,
+  paid, and drafts. It auto-refreshes, and flags overdue invoices with a nudge to
+  chase them.
 
 ## How it works
 
-```
-You -> Web UI -> /api/chat -> Agent loop (Gemini)
-                                  Gemini decides which PayPal action to take
-                                        |
-                        safe actions    |    gated actions (ask first)
-                        create_invoice   \   send_invoice
-                        list_invoices     \  send_reminder
-                        get_invoice        \ mark_paid
-                                        |
-                              PayPal Invoicing API (sandbox)
-```
+Your message goes to Gemini along with a list of PayPal actions it can call.
+Drafting invoices and reading data happen straight away. Sending an invoice,
+sending reminders and marking something paid wait until you press Confirm.
 
 - `src/agent.js` runs the Gemini function-calling loop and the confirmation gate.
 - `src/paypal.js` holds the PayPal REST calls (auth, create, send, remind, record payment, list, get).
@@ -100,7 +95,8 @@ docker compose up --build
 1. `Invoice <a sandbox personal email> $250 for logo design, due in 7 days` creates a draft.
 2. `Send it`, then confirm, and the status changes to sent.
 3. Click **Mark paid** on a sent invoice, or say `mark it paid`, to complete the cycle.
-4. `What invoices are unpaid?` lists them from PayPal.
+4. `How's my cash flow?` gives you a summary of what's owed and what to chase.
+5. `Remind everyone who's overdue` (or the **Remind all** button) chases every late payer at once.
 
 You can verify invoices independently by signing in to the sandbox business
 account at https://www.sandbox.paypal.com/.

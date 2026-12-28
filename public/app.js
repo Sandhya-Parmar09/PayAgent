@@ -1,5 +1,3 @@
-// Front-end logic for PayAgent — chat, confirmation flow, and live dashboard.
-
 const sessionId =
   localStorage.getItem("payagent-session") ||
   (() => {
@@ -16,13 +14,11 @@ const input = document.getElementById("input");
 const sendBtn = document.getElementById("send-btn");
 const currencyEl = document.getElementById("currency");
 
-// Remember the chosen default currency across visits.
 currencyEl.value = localStorage.getItem("payagent-currency") || "USD";
 currencyEl.addEventListener("change", () =>
   localStorage.setItem("payagent-currency", currencyEl.value),
 );
 
-// ---------- helpers ----------
 function initials(nameOrEmail) {
   if (!nameOrEmail) return "??";
   const s = String(nameOrEmail);
@@ -45,7 +41,6 @@ function isOverdue(inv) {
   return unpaid && inv.dueDate && new Date(inv.dueDate) < new Date(new Date().toDateString());
 }
 
-// ---------- chat ----------
 function addMessage(role, html, isHTML = false) {
   const wrap = document.createElement("div");
   wrap.className = `msg ${role}`;
@@ -80,7 +75,7 @@ function renderPending(actions) {
   pendingEl.classList.remove("hidden");
 
   const h = document.createElement("h4");
-  h.innerHTML = "⚠ Confirmation required";
+  h.textContent = "Please confirm";
   const desc = document.createElement("div");
   desc.className = "action-desc";
   desc.textContent = action.description;
@@ -89,7 +84,7 @@ function renderPending(actions) {
   row.className = "actions";
   const confirm = document.createElement("button");
   confirm.className = "confirm";
-  confirm.textContent = "✓ Confirm & send";
+  confirm.textContent = "Confirm";
   const cancel = document.createElement("button");
   cancel.className = "cancel";
   cancel.textContent = "Cancel";
@@ -105,13 +100,16 @@ function renderPending(actions) {
       });
       const data = await res.json();
       if (data.error) throw new Error(data.error);
-      addMessage("agent", `✅ Done — ${action.description.toLowerCase()}. Status: ${data.result.status}.`);
+      const r = data.result;
+      addMessage("agent", action.tool === "remind_overdue"
+        ? `Reminders sent to ${r.reminded} of ${r.overdue} overdue invoices.`
+        : `Done. Invoice status is now ${r.status}.`);
       pendingEl.classList.add("hidden");
       loadInvoices();
     } catch (err) {
-      addMessage("agent", `⚠ ${err.message}`);
+      addMessage("agent", `${err.message}`);
       confirm.disabled = cancel.disabled = false;
-      confirm.textContent = "✓ Confirm & send";
+      confirm.textContent = "Confirm";
     }
   };
   cancel.onclick = () => {
@@ -140,7 +138,7 @@ async function sendMessage(text) {
     renderPending(data.pendingActions);
     if (data.invoicesChanged) loadInvoices();
   } catch (err) {
-    typing.textContent = `⚠ ${err.message}`;
+    typing.textContent = `${err.message}`;
   } finally {
     sendBtn.disabled = false;
     input.focus();
@@ -155,7 +153,6 @@ form.addEventListener("submit", (e) => {
   sendMessage(text);
 });
 
-// Starter example cards shown on first load — send the example, then hide them.
 const startersEl = document.getElementById("starters");
 if (startersEl) {
   startersEl.addEventListener("click", (e) => {
@@ -168,7 +165,6 @@ function hideStarters() {
   if (startersEl) startersEl.style.display = "none";
 }
 
-// Quick-action chips: either fill the input or send immediately.
 document.getElementById("chips").addEventListener("click", (e) => {
   const chip = e.target.closest(".chip");
   if (!chip) return;
@@ -180,19 +176,29 @@ document.getElementById("chips").addEventListener("click", (e) => {
   }
 });
 
-// ---------- dashboard ----------
 function renderStats(list) {
   const cur = list[0]?.currency || "USD";
-  let outstanding = 0, paid = 0, overdue = 0;
+  let outstanding = 0, paid = 0, overdueAmt = 0, overdueCount = 0, drafts = 0;
   for (const inv of list) {
     const amt = Number(inv.amount || 0);
     if (["SENT", "UNPAID"].includes(inv.status)) outstanding += amt;
     if (["PAID", "MARKED_AS_PAID"].includes(inv.status)) paid += amt;
-    if (isOverdue(inv)) overdue += 1;
+    if (inv.status === "DRAFT") drafts += 1;
+    if (isOverdue(inv)) { overdueCount += 1; overdueAmt += amt; }
   }
   document.getElementById("stat-outstanding").textContent = money(outstanding, cur);
+  document.getElementById("stat-overdue").textContent = money(overdueAmt, cur);
   document.getElementById("stat-paid").textContent = money(paid, cur);
-  document.getElementById("stat-overdue").textContent = String(overdue);
+  document.getElementById("stat-drafts").textContent = String(drafts);
+
+  const banner = document.getElementById("overdue-banner");
+  if (overdueCount > 0) {
+    document.getElementById("ob-text").textContent =
+      `${overdueCount} overdue invoice${overdueCount > 1 ? "s" : ""} worth ${money(overdueAmt, cur)}. Want to chase them?`;
+    banner.classList.remove("hidden");
+  } else {
+    banner.classList.add("hidden");
+  }
 }
 
 async function loadInvoices() {
@@ -205,7 +211,7 @@ async function loadInvoices() {
 
     if (!list.length) {
       invoicesEl.innerHTML =
-        '<div class="empty"><div class="empty-icon">🧾</div><p>No invoices yet.<br><span>Create one from the chat to see it here.</span></p></div>';
+        '<div class="empty"><p>No invoices yet.<br><span>Create one from the chat to see it here.</span></p></div>';
       return;
     }
     invoicesEl.innerHTML = "";
@@ -227,7 +233,7 @@ async function loadInvoices() {
         <div class="inv-foot">
           <span class="inv-meta inv-id">#${inv.invoiceNumber || (inv.id || "").slice(0, 12)}${inv.dueDate ? " · due " + inv.dueDate : ""}</span>
           <span class="foot-right">
-            ${inv.status === "DRAFT" ? `<button class="card-send" data-id="${inv.id}" data-who="${(inv.recipientName || inv.recipientEmail || "").replace(/"/g, "")}">Send ▸</button>` : ""}
+            ${inv.status === "DRAFT" ? `<button class="card-send" data-id="${inv.id}" data-who="${(inv.recipientName || inv.recipientEmail || "").replace(/"/g, "")}">Send</button>` : ""}
             ${["SENT", "UNPAID"].includes(inv.status) ? `<button class="card-paid" data-id="${inv.id}">Mark paid</button>` : ""}
             <span class="status ${statusClass}">${statusLabel}</span>
           </span>
@@ -241,7 +247,30 @@ async function loadInvoices() {
 
 document.getElementById("refresh").onclick = loadInvoices;
 
-// Dashboard card actions: send a draft, or mark a sent invoice as paid.
+document.getElementById("remind-all").onclick = async () => {
+  const btn = document.getElementById("remind-all");
+  if (!window.confirm("Send a reminder to every overdue invoice now?")) return;
+  btn.disabled = true;
+  btn.textContent = "Sending…";
+  try {
+    const res = await fetch("/api/confirm", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sessionId, action: { tool: "remind_overdue", input: {} } }),
+    });
+    const data = await res.json();
+    if (data.error) throw new Error(data.error);
+    const r = data.result;
+    addMessage("agent", `Reminders sent to ${r.reminded} of ${r.overdue} overdue invoice${r.overdue > 1 ? "s" : ""}.`);
+    loadInvoices();
+  } catch (err) {
+    addMessage("agent", `${err.message}`);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Remind all";
+  }
+};
+
 invoicesEl.addEventListener("click", async (e) => {
   const sendBtn = e.target.closest(".card-send");
   const paidBtn = e.target.closest(".card-paid");
@@ -268,17 +297,16 @@ invoicesEl.addEventListener("click", async (e) => {
     });
     const data = await res.json();
     if (data.error) throw new Error(data.error);
-    const msg = sendBtn ? `✅ Invoice sent${who ? " to " + who : ""}.` : "✅ Marked as paid.";
+    const msg = sendBtn ? `Invoice sent${who ? " to " + who : ""}.` : "Marked as paid.";
     addMessage("agent", `${msg} Status: ${data.result.status}.`);
     loadInvoices();
   } catch (err) {
-    addMessage("agent", `⚠ ${err.message}`);
+    addMessage("agent", `${err.message}`);
     btn.disabled = false;
     btn.textContent = label;
   }
 });
 
-// ---------- health / connection ----------
 fetch("/api/health")
   .then((r) => r.json())
   .then((d) => {
@@ -290,3 +318,11 @@ fetch("/api/health")
   .catch(() => document.getElementById("conn-dot").classList.add("offline"));
 
 loadInvoices();
+
+setInterval(() => {
+  if (document.visibilityState !== "visible") return;
+  const ar = document.getElementById("autorefresh");
+  ar.classList.add("pulse");
+  setTimeout(() => ar.classList.remove("pulse"), 800);
+  loadInvoices();
+}, 15000);
