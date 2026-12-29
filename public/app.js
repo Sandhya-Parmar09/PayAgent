@@ -15,6 +15,7 @@ let selected = null;
 let clients = [];
 let todo = [];
 let tab = "invoices";
+let demoStarting = false;
 
 const UNPAID = ["SENT", "UNPAID", "PARTIALLY_PAID"];
 const PAID = ["PAID", "MARKED_AS_PAID"];
@@ -202,7 +203,7 @@ function renderList() {
     `${who(i)} ${i.recipientEmail || ""} ${i.invoiceNumber || ""}`.toLowerCase().includes(query));
 
   if (!shown.length) {
-    $("list").innerHTML = `<p class="empty">${invoices.length ? "No invoices match." : "No invoices yet. Ask the assistant to bill someone."}</p>`;
+    $("list").innerHTML = `<p class="empty">${invoices.length ? "No invoices match." : demoStarting ? "Creating three sample invoices in PayPal. This takes a few seconds." : "No invoices yet. Ask the assistant to bill someone."}</p>`;
     return;
   }
   $("list").innerHTML = shown.map((inv) => {
@@ -306,7 +307,6 @@ function drawDrawer(inv) {
       <dt>Due</dt><dd>${esc(!inv.dueDate ? "No due date" : st === "Sent" || st === "Overdue" ? `${shortDate(inv.dueDate)} (${dueText(inv).toLowerCase()})` : shortDate(inv.dueDate))}</dd>
       ${inv.description ? `<dt>For</dt><dd>${esc(inv.description)}</dd>` : ""}
       ${inv.status === "PARTIALLY_PAID" ? `<dt>Still owed</dt><dd>${esc(money(owed(inv), inv.currency))}</dd>` : ""}
-      ${Number(inv.deposit) ? `<dt>Upfront</dt><dd>At least ${esc(money(inv.deposit, inv.currency))}</dd>` : ""}
       <dt>Email</dt><dd>${esc(inv.recipientEmail || "None")}</dd>
       <dt>Number</dt><dd>${esc(inv.invoiceNumber || inv.id)}</dd>
     </dl>
@@ -549,5 +549,22 @@ $("logout").onclick = async () => {
   location.href = "/";
 };
 
+try {
+  demoStarting = !!sessionStorage.getItem("new-demo");
+  sessionStorage.removeItem("new-demo");
+} catch {}
 loadInvoices();
+if (demoStarting) {
+  // The samples arrive one by one, so check often until they settle.
+  let checks = 0;
+  const timer = setInterval(async () => {
+    await loadInvoices();
+    const settled = ["Draft", "Sent", "Paid"].every((s) => invoices.some((i) => stage(i) === s));
+    if (settled || ++checks >= 12) {
+      clearInterval(timer);
+      demoStarting = false;
+      render();
+    }
+  }, 3000);
+}
 setInterval(() => document.visibilityState === "visible" && loadInvoices(), 15000);

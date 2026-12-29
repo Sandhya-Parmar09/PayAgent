@@ -80,10 +80,11 @@ async function startDemo(btn) {
   const label = btn.textContent;
   buttons.forEach((b) => (b.disabled = true));
   btn.textContent = "Setting up...";
-  status.forEach((s) => (s.textContent = "Creating three sample invoices in PayPal. This takes a few seconds."));
+  status.forEach((s) => (s.textContent = "Opening your demo dashboard."));
   try {
     const res = await fetch("/api/guest", { method: "POST" });
     if (!res.ok) throw new Error((await res.json()).error);
+    try { sessionStorage.setItem("new-demo", "1"); } catch {}
     location.href = "/";
   } catch (err) {
     status.forEach((s) => (s.textContent = err instanceof TypeError ? "Couldn't reach PayAgent. Try again." : err.message));

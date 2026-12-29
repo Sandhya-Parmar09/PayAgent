@@ -14,11 +14,14 @@ const HISTORY = [
   ["maya@example.com", "Maya Fischer", [0, -2, 1]],
 ];
 
-// Gives a guest a few real sandbox invoices so the dashboard isn't empty.
-export async function addSamples(userId) {
+export async function addHistory(userId) {
   for (const [clientEmail, clientName, late] of HISTORY) {
     for (const lateDays of late) await addPastPayment(userId, { clientEmail, clientName, lateDays });
   }
+}
+
+// Real sandbox invoices take PayPal several seconds, so this runs after the guest is let in.
+export async function addSamples(userId) {
   const results = await Promise.allSettled(
     SAMPLES.map(async ({ then = [], ...input }) => {
       const { id } = await executeTool(userId, "create_invoice", { ...input, depositPercent: 0 });

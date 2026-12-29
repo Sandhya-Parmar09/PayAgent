@@ -40,7 +40,8 @@ to it:
   an invoice all the way from draft to paid.
 - **Late payer advice.** After two payments from a client, PayAgent works out how late
   they usually pay. It picks the day to remind them, estimates when the money will arrive,
-  and suggests a deposit for clients who are more than a week late. You can add payments
+  and suggests a deposit for clients who are more than a week late. The deposit is a separate
+  invoice, because PayPal doesn't allow part payments in every country. You can add payments
   from before you used PayAgent.
 - **Cash-flow insights.** Ask "how's my cash flow?" and it summarizes what you're
   owed, what's overdue, what's been paid, and your most overdue client.

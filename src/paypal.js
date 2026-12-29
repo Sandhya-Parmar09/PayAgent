@@ -88,7 +88,6 @@ export async function createDraft({
   currency = process.env.DEFAULT_CURRENCY || "USD",
   dueDays,
   note,
-  depositPercent,
 }) {
   const [given, ...rest] = (recipientName || "").trim().split(/\s+/);
   const detail = { currency_code: currency };
@@ -118,16 +117,6 @@ export async function createDraft({
       },
     ],
   };
-
-  if (depositPercent > 0) {
-    const deposit = formatAmount((Number(amount) * depositPercent) / 100);
-    payload.configuration = {
-      partial_payment: {
-        allow_partial_payment: true,
-        minimum_amount_due: { currency_code: currency, value: deposit },
-      },
-    };
-  }
 
   const created = await ppFetch("/v2/invoicing/invoices", {
     method: "POST",
@@ -220,7 +209,6 @@ export function summarize(invoice) {
     description: invoice?.items?.[0]?.name || null,
     amount: amt.value || null,
     owed: invoice?.due_amount?.value || amt.value || null,
-    deposit: invoice?.configuration?.partial_payment?.minimum_amount_due?.value || null,
     currency: amt.currency_code || invoice?.detail?.currency_code || null,
     dueDate: invoice?.detail?.payment_term?.due_date || null,
     invoiceNumber: invoice?.detail?.invoice_number || null,

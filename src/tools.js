@@ -55,7 +55,7 @@ export const functionDeclarations = [
         depositPercent: {
           type: Type.INTEGER,
           description:
-            "Share of the total the client must pay upfront. Only set this when the user asked for a deposit, or after they answered a deposit suggestion (use 0 if they said no).",
+            "Share of the total to bill upfront. Creates two drafts: a deposit due within 3 days, and the balance due on the normal date. Only set this when the user asked for a deposit, or after they answered a deposit suggestion (use 0 if they said no).",
         },
       },
       required: ["recipientEmail", "itemDescription", "amount"],
@@ -170,9 +170,20 @@ export async function executeTool(userId, name, input) {
           };
         }
       }
-      const id = await createDraft(input);
-      await addInvoice(userId, id);
-      return summarize(await getInvoice(id));
+      const draft = async (details) => {
+        const id = await createDraft(details);
+        await addInvoice(userId, id);
+        return summarize(await getInvoice(id));
+      };
+      if (!(input.depositPercent > 0)) return await draft(input);
+
+      // PayPal only allows part payments in some countries, so a deposit is its own invoice.
+      const upfront = Math.round(input.amount * input.depositPercent) / 100;
+      const work = input.itemDescription;
+      return {
+        deposit: await draft({ ...input, amount: upfront, itemDescription: `Deposit for ${work}`, dueDays: Math.min(3, input.dueDays ?? 3) }),
+        balance: await draft({ ...input, amount: input.amount - upfront, itemDescription: `Balance for ${work}` }),
+      };
     }
     case "send_invoice":
       return await sendInvoice(input);

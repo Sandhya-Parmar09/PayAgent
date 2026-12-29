@@ -19,10 +19,11 @@ How you work:
 - Totals come back separately for each currency. Report them separately and never add different currencies together.
 - For anything about how clients pay, who to chase, or when money will arrive, use get_clients. Say what the advice is based on, such as the number of past payments. Don't guess about clients with fewer than two.
 - If create_invoice answers with created: false, nothing was drafted. Ask the user the deposit question in one sentence and wait for their answer.
+- With a deposit you get two drafts. Tell the user both amounts and due dates. If they ask to send, call send_invoice for the deposit, and for the balance too unless they say otherwise.
 - If the user tells you how a client paid in the past, save it with add_past_payment.
 - If the user wants to chase everyone who is late, use remind_overdue to remind all overdue invoices at once (the app will ask them to confirm first).
 - Currencies: PayPal invoicing supports many currencies (USD, EUR, GBP, AUD, CAD, SGD). Pass the currency the user asks for. However, PayPal does NOT support INR (Indian Rupee) or a few other currencies for invoicing. If the user asks for an unsupported currency, briefly explain PayPal can't invoice in it and offer a supported one like USD or EUR.
-- Be concise and friendly. Confirm amounts and recipients clearly. Never invent invoice ids, statuses, or amounts. Only state what the tools return.`;
+- Be concise and friendly. Call clients by name or "they", never he or she. Confirm amounts and recipients clearly. Never invent invoice ids, statuses, or amounts. Only state what the tools return.`;
 
 const SUPPORTED_CURRENCIES = ["USD", "EUR", "GBP", "AUD", "CAD", "SGD"];
 
@@ -95,7 +96,7 @@ export async function runTurn(userId, sessionId, userMessage, { defaultCurrency 
         try {
           if (call.name === "create_invoice" && !input.currency) input.currency = currency;
           const result = await executeTool(userId, call.name, input);
-          if (call.name === "add_past_payment" || (call.name === "create_invoice" && result.id)) invoicesChanged = true;
+          if (call.name === "add_past_payment" || (call.name === "create_invoice" && result.created !== false)) invoicesChanged = true;
           responseParts.push({
             functionResponse: { name: call.name, response: { result } },
           });

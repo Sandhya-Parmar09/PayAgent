@@ -2,7 +2,7 @@ import { createHash, randomBytes, scrypt, timingSafeEqual } from "crypto";
 import { promisify } from "util";
 import express from "express";
 import { query } from "./db.js";
-import { addSamples } from "./demo.js";
+import { addHistory, addSamples } from "./demo.js";
 
 const scryptAsync = promisify(scrypt);
 const COOKIE = "payagent_login";
@@ -129,8 +129,9 @@ authRoutes.post("/guest", limit(6, 60, (req) => req.ip), run(async (req, res) =>
      VALUES ('Guest', $1, $2, true) RETURNING id, name, email`,
     [`guest-${randomBytes(12).toString("hex")}@guest.invalid`, await hashPassword(randomBytes(24).toString("hex"))],
   );
-  await addSamples(rows[0].id);
+  await addHistory(rows[0].id);
   await startLogin(req, res, rows[0]);
+  addSamples(rows[0].id).catch((err) => console.warn("Samples failed:", err.message));
 }));
 
 authRoutes.post("/logout", run(async (req, res) => {
