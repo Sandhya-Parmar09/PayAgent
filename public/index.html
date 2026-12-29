@@ -33,6 +33,11 @@
     <section class="ledger" aria-label="Invoices">
       <div class="totals" id="totals"></div>
 
+      <div class="today-card" id="today-card" hidden>
+        <h2>Chase today</h2>
+        <div id="today"></div>
+      </div>
+
       <div class="timeline-card">
         <div class="section-head">
           <h2>When money is due</h2>
@@ -41,6 +46,10 @@
         <div class="timeline" id="timeline"></div>
       </div>
 
+      <div class="tabs" id="tabs">
+        <button data-tab="invoices" aria-pressed="true">Invoices</button>
+        <button data-tab="clients" aria-pressed="false">Clients</button>
+      </div>
       <div class="list-head">
         <div class="filters" id="filters" role="group" aria-label="Filter invoices"></div>
         <input type="search" id="search" placeholder="Search client or number" aria-label="Search invoices" />
@@ -78,6 +87,7 @@
     <form method="dialog">
       <h2 id="confirm-title"></h2>
       <p id="confirm-text"></p>
+      <label class="paid-on" id="paid-on" hidden>Paid on <input type="date" id="paid-date" /></label>
       <div class="row">
         <button value="no" class="ghost">Cancel</button>
         <button value="yes" class="primary" id="confirm-yes"></button>

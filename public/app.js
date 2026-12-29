@@ -12,8 +12,11 @@ let invoices = [];
 let filter = "All";
 let query = "";
 let selected = null;
+let clients = [];
+let todo = [];
+let tab = "invoices";
 
-const UNPAID = ["SENT", "UNPAID"];
+const UNPAID = ["SENT", "UNPAID", "PARTIALLY_PAID"];
 const PAID = ["PAID", "MARKED_AS_PAID"];
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -74,7 +77,11 @@ function toast(text) {
   toastTimer = setTimeout(() => $("toast").classList.remove("show"), 4000);
 }
 
-function ask(title, text, yes) {
+function ask(title, text, yes, withDate) {
+  $("paid-on").hidden = !withDate;
+  const now = new Date().toLocaleDateString("en-CA");
+  $("paid-date").max = now;
+  $("paid-date").value = now;
   $("confirm-title").textContent = title;
   $("confirm-text").textContent = text;
   $("confirm-yes").textContent = yes;
@@ -84,23 +91,27 @@ function ask(title, text, yes) {
   return new Promise((done) => dlg.addEventListener("close", () => done(dlg.returnValue === "yes"), { once: true }));
 }
 
-function sumByCurrency(list) {
+function sumByCurrency(list, value) {
   const sums = {};
   for (const inv of list) {
     const cur = inv.currency || "USD";
-    sums[cur] = (sums[cur] || 0) + Number(inv.amount || 0);
+    sums[cur] = (sums[cur] || 0) + value(inv);
   }
-  return Object.entries(sums).sort((a, b) => b[1] - a[1]);
+  return Object.entries(sums).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
 }
+
+const owed = (inv) => Number(inv.owed ?? inv.amount ?? 0);
+const paidSoFar = (inv) => (PAID.includes(inv.status) ? Number(inv.amount || 0) : Number(inv.amount || 0) - owed(inv));
+const clientOf = (inv) => clients.find((c) => c.email === inv.recipientEmail?.toLowerCase());
 
 function renderTotals() {
   const groups = [
-    ["Waiting to be paid", invoices.filter((i) => UNPAID.includes(i.status))],
-    ["Overdue", invoices.filter((i) => stage(i) === "Overdue")],
-    ["Paid", invoices.filter((i) => stage(i) === "Paid")],
+    ["Waiting to be paid", invoices.filter((i) => UNPAID.includes(i.status)), owed],
+    ["Overdue", invoices.filter((i) => stage(i) === "Overdue"), owed],
+    ["Paid", invoices.filter((i) => stage(i) === "Paid" || i.status === "PARTIALLY_PAID"), paidSoFar],
   ];
-  $("totals").innerHTML = groups.map(([label, list]) => {
-    const sums = sumByCurrency(list);
+  $("totals").innerHTML = groups.map(([label, list, value]) => {
+    const sums = sumByCurrency(list, value);
     const lines = sums.length ? sums.map(([cur, n]) => `<p>${esc(money(n, cur))}</p>`).join("") : "<p>None</p>";
     return `<div class="total"><h2>${label}</h2>${lines}</div>`;
   }).join("");
@@ -146,7 +157,40 @@ function renderTimeline() {
   $("timeline").innerHTML = html;
 }
 
+function renderToday() {
+  $("today-card").hidden = !todo.length;
+  $("today").innerHTML = todo.map((t) => `<div class="chase">
+    <div><strong>${esc(t.client)}</strong>, ${esc(money(t.amount, t.currency))}<p>${esc(t.reason)}</p></div>
+    <button class="ghost" data-remind="${esc(t.invoiceId)}">Remind</button>
+  </div>`).join("");
+}
+
+// Each dot is a past payment, placed by how many days after the due date it came.
+function strip(c, labels) {
+  const max = Math.max(21, ...c.late);
+  const min = Math.min(-5, ...c.late);
+  const x = (d) => ((d - min) / (max - min)) * 100;
+  const text = c.late.map((d) => (d > 0 ? `${d} days late` : d < 0 ? `${-d} days early` : "on time")).join(", ");
+  return `<span class="strip" role="img" aria-label="Past payments: ${esc(text || "none")}">
+    <i class="due" style="left:${x(0)}%"></i>
+    ${c.late.map((d) => `<i class="pay ${d > 1 ? "late" : ""}" style="left:${x(d)}%"></i>`).join("")}
+    ${labels ? `<b style="left:${x(0)}%">Due date</b><b style="left:100%">${max} days late</b>` : ""}</span>`;
+}
+
+function renderClients() {
+  const shown = clients.filter((c) => `${c.name || ""} ${c.email}`.toLowerCase().includes(query));
+  $("list").innerHTML = shown.length ? shown.map((c) => `<button class="inv client" data-client="${esc(c.email)}">
+      <span class="who">${esc(c.name || c.email)}<small>${esc(c.name ? c.email : "")}</small></span>
+      ${strip(c)}
+      <span class="habit ${c.typicalLate > 7 ? "bad" : ""}">${esc(c.habit)}</span>
+    </button>`).join("") : `<p class="empty">${clients.length ? "No clients match." : "Clients appear here once you bill someone."}</p>`;
+}
+
 function renderList() {
+  $("filters").hidden = tab === "clients";
+  $("search").placeholder = tab === "clients" ? "Search client" : "Search client or number";
+  for (const b of $("tabs").children) b.setAttribute("aria-pressed", b.dataset.tab === tab);
+  if (tab === "clients") return renderClients();
   const names = ["All", "Draft", "Sent", "Overdue", "Paid"];
   $("filters").innerHTML = names.map((n) => {
     const count = n === "All" ? invoices.length : invoices.filter((i) => stage(i) === n).length;
@@ -167,16 +211,19 @@ function renderList() {
       <span class="who">${esc(who(inv))}<small>${esc(inv.invoiceNumber ? "No. " + inv.invoiceNumber : inv.id)}</small></span>
       <span class="when">${esc(dueText(inv))}</span>
       <span class="tag ${esc(st)}">${esc(st)}</span>
-      <span class="amt">${esc(money(inv.amount, inv.currency))}</span>
+      <span class="amt">${esc(money(inv.amount, inv.currency))}${inv.status === "PARTIALLY_PAID" ? `<small>${esc(money(owed(inv), inv.currency))} left</small>` : ""}</span>
     </button>`;
   }).join("");
 }
 
 function render() {
   const focused = document.activeElement;
-  const box = focused?.closest?.("#list, #timeline, #filters");
-  const key = focused?.dataset?.id ? `[data-id="${focused.dataset.id}"]` : focused?.dataset?.filter ? `[data-filter="${focused.dataset.filter}"]` : null;
+  const box = focused?.closest?.("#list, #timeline, #filters, #today");
+  const key = focused?.dataset?.id ? `[data-id="${focused.dataset.id}"]` : focused?.dataset?.filter ? `[data-filter="${focused.dataset.filter}"]`
+    : focused?.dataset?.client ? `[data-client="${focused.dataset.client}"]`
+    : focused?.dataset?.remind ? `[data-remind="${focused.dataset.remind}"]` : null;
   renderTotals();
+  renderToday();
   renderTimeline();
   renderList();
   if (box && key) box.querySelector(key)?.focus({ preventScroll: true });
@@ -184,11 +231,58 @@ function render() {
 
 async function loadInvoices() {
   try {
-    invoices = (await api("/api/invoices")).invoices || [];
+    ({ invoices, clients, todo } = await api("/api/invoices"));
     render();
   } catch (err) {
     if (!invoices.length) $("list").innerHTML = `<p class="empty">${esc(err.message)}</p>`;
   }
+}
+
+function payNote(inv) {
+  const c = clientOf(inv);
+  const open = c?.open.find((o) => o.id === inv.id);
+  if (!c?.known || stage(inv) === "Paid") return "";
+  const parts = [c.habit + "."];
+  if (open?.expectedOn) parts.push(`Expect the money around ${shortDate(open.expectedOn)}.`);
+  if (open?.remindOn > new Date().toLocaleDateString("en-CA")) parts.push(`Best day to remind them is ${shortDate(open.remindOn)}.`);
+  return `<p class="note">${esc(parts.join(" "))}</p>`;
+}
+
+function openClient(email) {
+  const c = clients.find((x) => x.email === email);
+  if (!c) return;
+  selected = null;
+  const first = c.name ? c.name.split(" ")[0] : "them";
+  const advice = !c.known ? "Two past payments are enough to start giving advice. Add any you remember."
+    : c.deposit ? `Ask for ${c.deposit}% upfront next time, and remind ${first} 3 days before the due date.`
+    : c.typicalLate > 1 ? `Remind ${first} on the due date. No deposit needed.`
+    : `No deposit needed. Give ${first} 3 days before you send a reminder.`;
+  $("drawer").innerHTML = `
+    <button class="ghost close" data-close>Close</button>
+    <h2 id="drawer-title">${esc(c.name || c.email)}</h2>
+    <p class="big habit-big">${esc(c.habit)}</p>
+    ${c.late.length ? strip(c, true) : ""}
+    <p class="note">${esc(advice)}</p>
+    <p class="basis">${c.late.length ? `Based on ${c.late.length} past payment${c.late.length > 1 ? "s" : ""}, using the middle value.` : ""}</p>
+    <div class="row"><button class="primary" data-bill="${esc(c.email)}">${c.deposit ? `Bill with ${c.deposit}% upfront` : "Bill this client"}</button></div>
+    <form class="past" id="past">
+      <label>Add an earlier payment
+        <span><input name="lateDays" type="number" min="-365" max="365" step="1" required placeholder="0" /> days late</span>
+      </label>
+      <button class="ghost">Add</button>
+      <p class="basis">Use 0 for on time, or a minus number for early.</p>
+    </form>`;
+  $("past").onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      await api("/api/payments", { clientEmail: c.email, clientName: c.name, lateDays: e.target.lateDays.value });
+      await loadInvoices();
+      if ($("drawer").open) openClient(email);
+    } catch (err) {
+      toast(err.message);
+    }
+  };
+  if (!$("drawer").open) $("drawer").showModal();
 }
 
 function drawDrawer(inv) {
@@ -206,10 +300,13 @@ function drawDrawer(inv) {
     <h2 id="drawer-title">${esc(who(inv))}</h2>
     <p class="big">${esc(money(inv.amount, inv.currency))}</p>
     <ol class="steps">${["Draft", "Sent", "Paid"].map((s, i) => `<li class="${i <= step ? "done" : ""}">${s}</li>`).join("")}</ol>
+    ${payNote(inv)}
     <dl>
       <dt>Status</dt><dd><span class="tag ${esc(st)}">${esc(st)}</span></dd>
       <dt>Due</dt><dd>${esc(!inv.dueDate ? "No due date" : st === "Sent" || st === "Overdue" ? `${shortDate(inv.dueDate)} (${dueText(inv).toLowerCase()})` : shortDate(inv.dueDate))}</dd>
       ${inv.description ? `<dt>For</dt><dd>${esc(inv.description)}</dd>` : ""}
+      ${inv.status === "PARTIALLY_PAID" ? `<dt>Still owed</dt><dd>${esc(money(owed(inv), inv.currency))}</dd>` : ""}
+      ${Number(inv.deposit) ? `<dt>Upfront</dt><dd>At least ${esc(money(inv.deposit, inv.currency))}</dd>` : ""}
       <dt>Email</dt><dd>${esc(inv.recipientEmail || "None")}</dd>
       <dt>Number</dt><dd>${esc(inv.invoiceNumber || inv.id)}</dd>
     </dl>
@@ -231,17 +328,19 @@ async function openInvoice(id) {
 
 const ACTIONS = {
   send_invoice: (inv) => ["Send this invoice?", `${who(inv)} will get an invoice for ${money(inv.amount, inv.currency)}.`, "Send invoice", "Invoice sent"],
-  send_reminder: (inv) => ["Send a reminder?", `${who(inv)} will be reminded about ${money(inv.amount, inv.currency)}.`, "Send reminder", "Reminder sent"],
-  mark_paid: (inv) => ["Mark as paid?", `This records ${money(inv.amount, inv.currency)} from ${who(inv)} as received.`, "Mark as paid", "Marked as paid"],
+  send_reminder: (inv) => ["Send a reminder?", `${who(inv)} will be reminded about ${money(owed(inv), inv.currency)}.`, "Send reminder", "Reminder sent"],
+  mark_paid: (inv) => ["Mark as paid?", `This records ${money(owed(inv), inv.currency)} from ${who(inv)} as received.`, "Mark as paid", "Marked as paid"],
 };
 
 async function runAction(tool, id, btn) {
   const inv = invoices.find((i) => i.id === id);
   const [title, text, yes, done] = ACTIONS[tool](inv);
-  if (!(await ask(title, text, yes))) return;
+  if (!(await ask(title, text, yes, tool === "mark_paid"))) return;
+  const input = { invoiceId: id };
+  if (tool === "mark_paid") input.paidOn = $("paid-date").value;
   btn.disabled = true;
   try {
-    await api("/api/confirm", { sessionId, action: { tool, input: { invoiceId: id } } });
+    await api("/api/confirm", { sessionId, action: { tool, input } });
     $("drawer").close();
     toast(done);
     loadInvoices();
@@ -253,7 +352,18 @@ async function runAction(tool, id, btn) {
 
 const remindResult = (r) => `Reminders sent for ${r.reminded} of ${r.overdue} overdue invoices`;
 
+$("today").onclick = (e) => {
+  const btn = e.target.closest("[data-remind]");
+  if (btn) runAction("send_reminder", btn.dataset.remind, btn);
+};
+$("tabs").onclick = (e) => {
+  if (!e.target.dataset.tab) return;
+  tab = e.target.dataset.tab;
+  renderList();
+};
 $("list").onclick = $("timeline").onclick = (e) => {
+  const client = e.target.closest("[data-client]");
+  if (client) return openClient(client.dataset.client);
   const el = e.target.closest("[data-id]");
   if (el) openInvoice(el.dataset.id);
 };
@@ -270,6 +380,15 @@ $("search").oninput = (e) => {
 $("drawer").onclick = (e) => {
   if (e.target === $("drawer") && e.offsetX < 0) return $("drawer").close();
   if (e.target.closest("[data-close]")) return $("drawer").close();
+  const bill = e.target.closest("[data-bill]");
+  if (bill) {
+    const c = clients.find((x) => x.email === bill.dataset.bill);
+    $("drawer").close();
+    showView("chat");
+    $("input").value = `Invoice ${c.email} 400 for new work, due in 14 days${c.deposit ? `, ${c.deposit}% upfront` : ""}`;
+    $("input").focus();
+    return;
+  }
   const btn = e.target.closest("[data-act]");
   if (btn) runAction(btn.dataset.act, selected, btn);
 };
@@ -284,6 +403,7 @@ $("remind-all").onclick = async (e) => {
   btn.disabled = true;
   try {
     toast(remindResult((await api("/api/confirm", { sessionId, action: { tool: "remind_overdue", input: {} } })).result));
+    loadInvoices();
   } catch (err) {
     toast(err.message);
   } finally {
@@ -402,12 +522,11 @@ $("theme").onclick = () => {
   $("theme").textContent = next === "dark" ? "Light mode" : "Dark mode";
 };
 
-document.querySelector(".views").onclick = (e) => {
-  const view = e.target.dataset.view;
-  if (!view) return;
+function showView(view) {
   document.body.dataset.view = view;
-  for (const b of e.currentTarget.children) b.setAttribute("aria-pressed", b.dataset.view === view);
-};
+  for (const b of document.querySelector(".views").children) b.setAttribute("aria-pressed", b.dataset.view === view);
+}
+document.querySelector(".views").onclick = (e) => e.target.dataset.view && showView(e.target.dataset.view);
 
 api("/api/health")
   .then((d) => {

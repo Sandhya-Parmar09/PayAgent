@@ -38,6 +38,10 @@ to it:
   status straight from PayPal.
 - **Mark invoices paid.** Record a payment when a client pays, so you can follow
   an invoice all the way from draft to paid.
+- **Late payer advice.** After two payments from a client, PayAgent works out how late
+  they usually pay. It picks the day to remind them, estimates when the money will arrive,
+  and suggests a deposit for clients who are more than a week late. You can add payments
+  from before you used PayAgent.
 - **Cash-flow insights.** Ask "how's my cash flow?" and it summarizes what you're
   owed, what's overdue, what's been paid, and your most overdue client.
 - **Chase everyone at once.** Say "remind everyone who's overdue" (or click
@@ -55,6 +59,7 @@ sending reminders and marking something paid wait until you press Confirm.
 - `src/paypal.js` holds the PayPal REST calls (auth, create, send, remind, record payment, list, get).
 - `src/tools.js` defines the tools Gemini can use and which ones need confirmation.
 - `src/auth.js` handles sign up, log in and sessions. `src/db.js` stores who owns which invoice.
+- `src/clients.js` holds the rules for payment habits, reminder days and deposits.
 - `src/server.js` is the Express API and serves the web UI.
 - `public/` is the chat and dashboard front-end (plain HTML, CSS, JS).
 

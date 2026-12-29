@@ -4,6 +4,7 @@ import { fileURLToPath } from "url";
 import { dirname, join } from "path";
 import { runTurn, confirmAction, resetSession } from "./agent.js";
 import { executeTool } from "./tools.js";
+import { addPastPayment, overview } from "./clients.js";
 import { paypalMeta } from "./paypal.js";
 import { initDb } from "./db.js";
 import { authRoutes, currentUser, limit, requireUser, run } from "./auth.js";
@@ -27,7 +28,7 @@ function friendlyError(err) {
   if (msg.includes("currency code is not valid")) {
     return "PayPal can't create an invoice in that currency. Try a supported one like USD, EUR, or GBP (PayPal invoicing doesn't support INR).";
   }
-  if (msg.startsWith("paypal") || err?.status === 404) return err.message;
+  if (msg.startsWith("paypal") || err?.status) return err.message;
   return "Something went wrong. Try again.";
 }
 
@@ -66,7 +67,11 @@ app.post("/api/confirm", run(async (req, res) => {
 }));
 
 app.get("/api/invoices", run(async (req, res) => {
-  res.json({ invoices: await executeTool(req.user.id, "list_invoices") });
+  res.json(await overview(req.user.id));
+}));
+
+app.post("/api/payments", run(async (req, res) => {
+  res.json(await addPastPayment(req.user.id, req.body || {}));
 }));
 
 app.get("/api/invoices/:id", run(async (req, res) => {
@@ -84,8 +89,8 @@ app.post("/api/reset", (req, res) => {
 });
 
 app.use((err, req, res, next) => {
-  if (err.status !== 404) console.error(err);
-  res.status(err.status === 404 ? 404 : 500).json({ error: friendlyError(err) });
+  if (!err.status) console.error(err);
+  res.status(err.status || 500).json({ error: friendlyError(err) });
 });
 
 if (!process.env.DATABASE_URL) {

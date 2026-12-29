@@ -88,6 +88,7 @@ export async function createDraft({
   currency = process.env.DEFAULT_CURRENCY || "USD",
   dueDays,
   note,
+  depositPercent,
 }) {
   const [given, ...rest] = (recipientName || "").trim().split(/\s+/);
   const detail = { currency_code: currency };
@@ -118,6 +119,16 @@ export async function createDraft({
     ],
   };
 
+  if (depositPercent > 0) {
+    const deposit = formatAmount((Number(amount) * depositPercent) / 100);
+    payload.configuration = {
+      partial_payment: {
+        allow_partial_payment: true,
+        minimum_amount_due: { currency_code: currency, value: deposit },
+      },
+    };
+  }
+
   const created = await ppFetch("/v2/invoicing/invoices", {
     method: "POST",
     body: payload,
@@ -147,11 +158,11 @@ export async function sendReminder({ invoiceId, subject, note }) {
 }
 
 // For clients who pay outside PayPal (bank transfer, cash).
-export async function recordPayment({ invoiceId }) {
+export async function recordPayment({ invoiceId, paidOn }) {
   const invoice = await getInvoice(invoiceId);
   const value =
-    invoice?.amount?.value ||
     invoice?.due_amount?.value ||
+    invoice?.amount?.value ||
     invoice?.detail?.total_amount?.value;
   const currency =
     invoice?.amount?.currency_code || invoice?.detail?.currency_code || "USD";
@@ -160,7 +171,7 @@ export async function recordPayment({ invoiceId }) {
     method: "POST",
     body: {
       method: "BANK_TRANSFER",
-      payment_date: new Date().toISOString().slice(0, 10),
+      payment_date: paidOn || new Date().toISOString().slice(0, 10),
       note: "Payment received",
       amount: { currency_code: currency, value: Number(value).toFixed(2) },
     },
@@ -208,6 +219,8 @@ export function summarize(invoice) {
         .join(" ") || null,
     description: invoice?.items?.[0]?.name || null,
     amount: amt.value || null,
+    owed: invoice?.due_amount?.value || amt.value || null,
+    deposit: invoice?.configuration?.partial_payment?.minimum_amount_due?.value || null,
     currency: amt.currency_code || invoice?.detail?.currency_code || null,
     dueDate: invoice?.detail?.payment_term?.due_date || null,
     invoiceNumber: invoice?.detail?.invoice_number || null,
@@ -215,8 +228,18 @@ export function summarize(invoice) {
   };
 }
 
-const UNPAID = ["SENT", "UNPAID"];
+const UNPAID = ["SENT", "UNPAID", "PARTIALLY_PAID"];
 const PAID = ["PAID", "MARKED_AS_PAID"];
+
+export const isUnpaid = (inv) => UNPAID.includes(inv.status);
+
+// Day of the last payment on a paid invoice.
+export function paidDate(invoice) {
+  const dates = (invoice?.payments?.transactions || [])
+    .map((t) => String(t.payment_date || "").slice(0, 10))
+    .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d));
+  return dates.sort().pop() || null;
+}
 
 function isOverdue(inv) {
   const today = new Date().toISOString().slice(0, 10);
@@ -238,9 +261,12 @@ export function computeInsights(list) {
 
     const cur = inv.currency || "USD";
     const t = (totals[cur] ||= { outstanding: 0, overdue: 0, paid: 0 });
-    const amount = Number(inv.amount || 0);
+    const amount = Number((unpaid ? inv.owed : inv.amount) || 0);
     if (paid) t.paid += amount;
-    if (unpaid) t.outstanding += amount;
+    else {
+      t.outstanding += amount;
+      t.paid += Number(inv.amount || 0) - amount;
+    }
     if (isOverdue(inv)) {
       t.overdue += amount;
       overdueCount++;
@@ -265,17 +291,17 @@ export function computeInsights(list) {
 export async function remindAllOverdue(ids) {
   const list = await listInvoices(ids);
   const overdue = list.filter(isOverdue);
-  let reminded = 0;
+  const remindedIds = [];
   const failed = [];
   for (const inv of overdue) {
     try {
       await sendReminder({ invoiceId: inv.id });
-      reminded++;
+      remindedIds.push(inv.id);
     } catch {
       failed.push(inv.id);
     }
   }
-  return { overdue: overdue.length, reminded, failed: failed.length };
+  return { overdue: overdue.length, reminded: remindedIds.length, remindedIds, failed: failed.length };
 }
 
 export const paypalMeta = { env: ENV, base: BASE };
